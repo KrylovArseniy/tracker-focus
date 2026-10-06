@@ -26,7 +26,7 @@ jobs:
         run: npm run build
 
       - name: Build macOS package
-        run: npm run dist:mac
+        run: npm run dist:mac -- --publish never
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
