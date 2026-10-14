@@ -20,4 +20,8 @@ contextBridge.exposeInMainWorld('api', {
   setReminder: (id: string, time: string | null, fired: boolean) =>
     ipcRenderer.invoke('db:setReminder', id, time, fired),
   markReminderFired: (id: string) => ipcRenderer.invoke('db:markReminderFired', id),
+
+  addTimeToTask: (id: string, seconds: number) =>
+  ipcRenderer.invoke('db:addTimeToTask', id, seconds),
+getTask: (id: string) => ipcRenderer.invoke('db:getTask', id),
 });

@@ -1,0 +1,45 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+.fx-root {
+  --bg: #14161a;
+  --panel: #1a1d23;
+  --panel-2: #1f232a;
+  --line: #2a2e37;
+  --line-soft: #23262d;
+  --text: #eae7e1;
+  --text-dim: #8b909b;
+  --text-faint: #565b66;
+  --amber: #ff9d1c;
+  --amber-dim: #4a3a1f;
+  --teal: #4fc9be;
+  --red: #ff6b6b;
+  font-family: 'Space Grotesk', sans-serif;
+  color: var(--text);
+}
+
+.fx-mono {
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+.fx-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.fx-hairline {
+  border-color: var(--line);
+}
+
+.fx-hairline-soft {
+  border-color: var(--line-soft);
+}
+
+::selection {
+  background: rgba(255, 157, 28, 0.3);
+}
+
+.fx-root .bg-panel-override {
+  background: rgba(26, 29, 35, 0.85);
+  backdrop-filter: blur(8px);
+}

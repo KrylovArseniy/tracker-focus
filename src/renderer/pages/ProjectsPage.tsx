@@ -1,0 +1,434 @@
+import React, { useState } from 'react';
+import { Plus, Check, Clock, X, Play } from 'lucide-react';
+import { PageHeader } from '../components/PageHeader';
+import { PRIORITY_COLOR } from '../constants';
+import { todayStr } from '../utils/date';
+import type { Task, Project, Priority } from '../types';
+
+interface Props {
+  projects: Project[];
+  tasks: Task[];
+  onAddProject: (name: string) => void;
+  onAddTask: (
+    projectId: string,
+    name: string,
+    priority: Priority,
+    date: string
+  ) => void;
+  onToggleTask: (id: string) => void;
+  onDeleteTask: (id: string) => void;
+  onDeleteProject: (id: string) => void;
+  activeTaskId: string | null;
+  onStartTask: (id: string) => void;
+  onStopTask: () => void;
+}
+
+export const ProjectsPage: React.FC<Props> = ({
+  projects,
+  tasks,
+  onAddProject,
+  onAddTask,
+  onToggleTask,
+  onDeleteTask,
+  onDeleteProject,
+  activeTaskId, onStartTask,
+}) => {
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [isAddingProject, setIsAddingProject] = useState(false);
+  const [newProjectName, setNewProjectName] = useState('');
+
+  const [isAddingTask, setIsAddingTask] = useState(false);
+  const [newTaskName, setNewTaskName] = useState('');
+  const [newTaskPriority, setNewTaskPriority] = useState<Priority>('Средний');
+  const [newTaskDate, setNewTaskDate] = useState(todayStr());
+
+  const submitProject = () => {
+    if (!newProjectName.trim()) return;
+    onAddProject(newProjectName.trim());
+    setNewProjectName('');
+    setIsAddingProject(false);
+  };
+
+  const submitTask = () => {
+    if (!selectedProjectId || !newTaskName.trim()) return;
+    onAddTask(selectedProjectId, newTaskName.trim(), newTaskPriority, newTaskDate);
+    setNewTaskName('');
+    setNewTaskPriority('Средний');
+    setNewTaskDate(todayStr());
+    setIsAddingTask(false);
+  };
+
+  if (selectedProjectId) {
+    const project = projects.find((p) => p.id === selectedProjectId);
+    if (!project) {
+      setSelectedProjectId(null);
+      return null;
+    }
+    const projectTasks = tasks.filter((t) => t.projectId === project.id);
+
+    return (
+      <div>
+        <PageHeader
+          title={project.name}
+          subtitle={`Задач в проекте: ${projectTasks.length}, выполнено: ${
+            projectTasks.filter((t) => t.done).length
+          }`}
+          centered={true}
+          action={
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setSelectedProjectId(null)}
+                className="px-4 py-2.5 text-[13px]"
+                style={{
+                  background: 'transparent',
+                  color: 'var(--text-dim)',
+                  border: '1px solid var(--line)',
+                  borderRadius: 3,
+                }}
+              >
+                ← К проектам
+              </button>
+              <button
+                onClick={() => setIsAddingTask(true)}
+                className="flex items-center gap-2 px-8 py-3 text-[15px] font-semibold"
+                style={{
+                  background: 'var(--amber)',
+                  color: '#16130a',
+                  borderRadius: 4,
+                }}
+              >
+                <Plus size={18} /> Задача
+              </button>
+            </div>
+          }
+        />
+
+        {isAddingTask && (
+          <div
+            className="mb-4 p-4"
+            style={{
+              background: 'var(--panel)',
+              border: '1px solid var(--line)',
+              borderRadius: 4,
+            }}
+          >
+            <div className="flex flex-col gap-3">
+              <input
+                type="text"
+                value={newTaskName}
+                onChange={(e) => setNewTaskName(e.target.value)}
+                placeholder="Название задачи..."
+                autoFocus
+                className="w-full bg-transparent outline-none text-[14px] pb-2 border-b"
+                style={{ color: 'var(--text)', borderColor: 'var(--line)' }}
+              />
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <span className="text-[12px]" style={{ color: 'var(--text-faint)' }}>
+                    Приоритет:
+                  </span>
+                  <select
+                    value={newTaskPriority}
+                    onChange={(e) => setNewTaskPriority(e.target.value as Priority)}
+                    className="px-2 py-1 text-[12px] outline-none"
+                    style={{
+                      background: 'var(--bg)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--line)',
+                      borderRadius: 3,
+                    }}
+                  >
+                    <option value="Высокий">Высокий</option>
+                    <option value="Средний">Средний</option>
+                    <option value="Низкий">Низкий</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[12px]" style={{ color: 'var(--text-faint)' }}>
+                    Дата:
+                  </span>
+                  <input
+                    type="date"
+                    value={newTaskDate}
+                    onChange={(e) => setNewTaskDate(e.target.value)}
+                    className="px-2 py-1 font-mono text-[12px]"
+                    style={{
+                      background: 'var(--bg)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--line)',
+                      borderRadius: 3,
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="flex gap-3">
+                <button
+                  onClick={submitTask}
+                  className="px-4 py-2 text-[13px] font-semibold"
+                  style={{
+                    background: 'var(--amber)',
+                    color: '#16130a',
+                    borderRadius: 3,
+                  }}
+                >
+                  Добавить
+                </button>
+                <button
+                  onClick={() => {
+                    setIsAddingTask(false);
+                    setNewTaskName('');
+                  }}
+                  className="px-4 py-2 text-[13px]"
+                  style={{ color: 'var(--text-dim)' }}
+                >
+                  Отмена
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div
+          style={{
+            background: 'var(--panel)',
+            border: '1px solid var(--line)',
+            borderRadius: 4,
+          }}
+        >
+          <div
+            className="px-6 py-4 border-b text-[13px] font-medium"
+            style={{ borderColor: 'var(--line)', color: 'var(--text-dim)' }}
+          >
+            Задачи проекта
+          </div>
+          {projectTasks.length === 0 && (
+            <div
+              className="px-6 py-12 text-center text-[13px]"
+              style={{ color: 'var(--text-faint)' }}
+            >
+              В проекте пока нет задач
+            </div>
+          )}
+          {projectTasks.map((task) => (
+            <div
+              key={task.id}
+              className="flex items-stretch border-b last:border-b-0"
+              style={{ borderColor: 'var(--line-soft)' }}
+            >
+              <div
+                className="shrink-0"
+                style={{ width: 3, background: PRIORITY_COLOR[task.priority] }}
+              />
+              <div className="flex items-center justify-between flex-1 px-6 py-4">
+                <div className="flex items-center gap-3.5">
+                  <div
+                    onClick={() => onToggleTask(task.id)}
+                    className="flex items-center justify-center cursor-pointer"
+                    style={{
+                      width: 18,
+                      height: 18,
+                      border: '1.5px solid var(--text-faint)',
+                      borderRadius: 3,
+                      background: task.done ? 'var(--amber)' : 'transparent',
+                      borderColor: task.done ? 'var(--amber)' : 'var(--text-faint)',
+                    }}
+                  >
+                    {task.done && <Check size={12} color="#16130a" strokeWidth={3} />}
+                  </div>
+                  <span
+                    className={`text-[14px] ${task.done ? 'line-through' : ''}`}
+                    style={{ color: task.done ? 'var(--text-faint)' : 'var(--text)' }}
+                  >
+                    {task.name}
+                  </span>
+                  <span
+                    className="text-[11px] font-mono"
+                    style={{ color: 'var(--text-faint)' }}
+                  >
+                    📅 {task.date}
+                  </span>
+                  {task.reminderTime && (
+                    <span
+                      className="flex items-center gap-1 font-mono text-[11px]"
+                      style={{ color: 'var(--amber)' }}
+                    >
+                      <Clock size={11} /> {task.reminderTime}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-4 text-[12px]">
+                    <button
+  onClick={() => onStartTask(task.id)}
+  className="flex items-center gap-1.5 px-2 py-1"
+  style={{
+    color: activeTaskId === task.id ? 'var(--amber)' : 'var(--text-faint)',
+    border: `1px solid ${activeTaskId === task.id ? 'var(--amber)' : 'transparent'}`,
+    borderRadius: 3,
+    background: 'transparent',
+    cursor: 'pointer',
+  }}
+  title={activeTaskId === task.id ? 'Задача в работе' : 'Взять в работу'}
+>
+  <Play size={12} />
+</button>
+                  <span style={{ color: PRIORITY_COLOR[task.priority] }}>
+                    {task.priority}
+                  </span>
+                  <button
+                    onClick={() => onDeleteTask(task.id)}
+                    className="transition-colors"
+                    style={{ color: 'var(--text-faint)' }}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="Проекты"
+        subtitle={`${projects.length} проектов · ${
+          tasks.filter((t) => t.projectId).length
+        } задач`}
+        action={
+          <button
+            onClick={() => setIsAddingProject(true)}
+            className="flex items-center gap-1.5 px-4 py-2.5 text-[13px] font-semibold"
+            style={{ background: 'var(--amber)', color: '#16130a', borderRadius: 3 }}
+          >
+            <Plus size={15} /> Новый проект
+          </button>
+        }
+      />
+
+      {isAddingProject && (
+        <div
+          className="mb-4 p-4 flex items-center gap-3"
+          style={{
+            background: 'var(--panel)',
+            border: '1px solid var(--line)',
+            borderRadius: 4,
+          }}
+        >
+          <input
+            type="text"
+            value={newProjectName}
+            onChange={(e) => setNewProjectName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && submitProject()}
+            placeholder="Название проекта..."
+            autoFocus
+            className="flex-1 bg-transparent outline-none text-[14px]"
+            style={{ color: 'var(--text)' }}
+          />
+          <button
+            onClick={submitProject}
+            className="px-4 py-2 text-[13px] font-semibold"
+            style={{ background: 'var(--amber)', color: '#16130a', borderRadius: 3 }}
+          >
+            Создать
+          </button>
+          <button
+            onClick={() => {
+              setIsAddingProject(false);
+              setNewProjectName('');
+            }}
+            className="px-4 py-2 text-[13px]"
+            style={{ color: 'var(--text-dim)' }}
+          >
+            Отмена
+          </button>
+        </div>
+      )}
+
+      {projects.length === 0 && (
+        <div
+          className="p-12 text-center text-[13px]"
+          style={{
+            background: 'var(--panel)',
+            border: '1px solid var(--line)',
+            borderRadius: 4,
+            color: 'var(--text-faint)',
+          }}
+        >
+          Проектов пока нет. Создай первый!
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {projects.map((p) => {
+          const projectTasks = tasks.filter((t) => t.projectId === p.id);
+          const doneCount = projectTasks.filter((t) => t.done).length;
+          const pct =
+            projectTasks.length === 0
+              ? 0
+              : Math.round((doneCount / projectTasks.length) * 100);
+          return (
+            <div
+              key={p.id}
+              className="p-6 cursor-pointer transition-colors"
+              style={{
+                background: 'var(--panel)',
+                border: '1px solid var(--line)',
+                borderRadius: 4,
+              }}
+              onClick={() => setSelectedProjectId(p.id)}
+            >
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-3">
+                  <div
+                    style={{
+                      width: 12,
+                      height: 12,
+                      borderRadius: 3,
+                      background: p.color,
+                    }}
+                  />
+                  <h3
+                    className="text-[15px] font-medium"
+                    style={{ color: 'var(--text)' }}
+                  >
+                    {p.name}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span
+                    className="font-mono text-[12px]"
+                    style={{ color: 'var(--text-faint)' }}
+                  >
+                    {doneCount}/{projectTasks.length}
+                  </span>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteProject(p.id);
+                    }}
+                    style={{ color: 'var(--text-faint)' }}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+              <div style={{ height: 3, background: 'var(--line)', borderRadius: 2 }}>
+                <div
+                  style={{
+                    width: `${pct}%`,
+                    height: '100%',
+                    background: p.color,
+                    borderRadius: 2,
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

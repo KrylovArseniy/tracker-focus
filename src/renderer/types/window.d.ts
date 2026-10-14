@@ -1,3 +1,5 @@
+import { Task } from "../../main/database";
+
 export {};
 
 declare global {
@@ -7,7 +9,7 @@ declare global {
       enterFullscreen: () => Promise<void>;
       exitFullscreen: () => Promise<void>;
       isFullscreen: () => Promise<boolean>;
-      notify: (title: string, body: string) => Promise<void>;
+      notify: (title: string, body: string) => Promise<boolean>;
 
       // БАЗА ДАННЫХ
       getProjects: () => Promise<any[]>;
@@ -20,6 +22,8 @@ declare global {
       deleteTask: (id: string) => Promise<void>;
       setReminder: (id: string, time: string | null, fired: boolean) => Promise<void>;
       markReminderFired: (id: string) => Promise<void>;
+      addTimeToTask: (id: string, seconds: number) => Promise<void>;
+      getTask: (id: string) => Promise<Task | undefined>;
     };
   }
 }
