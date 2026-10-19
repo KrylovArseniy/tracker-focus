@@ -4,3 +4,4 @@ export { PageHeader } from './PageHeader';
 export { FocusDial } from './FocusDial';
 export { Toggle } from './Toggle';
 export { SettingsRow } from './SettingsRow';
+export { ConfirmModal } from './ConfirmModal';

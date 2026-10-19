@@ -9,6 +9,7 @@ interface Props {
   collapsed: boolean;
   setCollapsed: (collapsed: boolean) => void;
   tasksToday: number;
+  streak: number;
 }
 
 export const Sidebar: React.FC<Props> = ({
@@ -17,6 +18,7 @@ export const Sidebar: React.FC<Props> = ({
   collapsed,
   setCollapsed,
   tasksToday,
+  streak,
 }) => {
   return (
     <div
@@ -136,7 +138,7 @@ export const Sidebar: React.FC<Props> = ({
                 <Flame size={12} color="var(--amber)" /> Стрик
               </span>
               <span className="font-mono text-[12px]" style={{ color: 'var(--amber)' }}>
-                7 дней
+                {streak} дней
               </span>
             </div>
             <div className="flex items-center justify-between">

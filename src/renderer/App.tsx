@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Sidebar } from './components/Sidebar';
+import { calculateStreak } from './utils/streak';
+import { ConfirmModal } from './components';
 import {
   TimerScreen,
   TodayPage,
@@ -37,6 +39,8 @@ const App: React.FC = () => {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [taskToDelete, setTaskToDelete] = useState<string | null>(null);
+  const [projectToDelete, setProjectToDelete] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -124,6 +128,10 @@ const startTask = (taskId: string) => {
   setActiveTaskId(taskId);
   start();
 };
+const startTaskAndNavigate = (taskId:string) => {
+  startTask(taskId);
+  setPage('today');
+}
 
 const stopTask = () => {
   stopAndSave();       // сохранит время
@@ -149,9 +157,16 @@ const stopTask = () => {
   );
 };
 
-  const deleteTask = async (id: string) => {
-    await window.api.deleteTask(id);
-    setTasks((prev) => prev.filter((t) => t.id !== id));
+  const confirmDeleteTask = async() => {
+    if (!taskToDelete){
+      return;
+    }
+    if (activeTaskId === taskToDelete){
+      stopTask();
+    }
+    await window.api.deleteTask(taskToDelete);
+    setTasks((prev) => prev.filter((t) => t.id !== taskToDelete));
+    setTaskToDelete(null);
   };
 
   const setReminder = async (id: string, time: string | null) => {
@@ -170,10 +185,20 @@ const stopTask = () => {
     setProjects((prev) => [...prev, newProject]);
   };
 
-  const deleteProject = async (id: string) => {
-    await window.api.deleteProject(id);
-    setProjects((prev) => prev.filter((p) => p.id !== id));
-    setTasks((prev) => prev.filter((t) => t.projectId !== id));
+  const confirmDeleteProject = async() => {
+    if (!projectToDelete){
+      return;
+    }
+    // Если активная задача была из этого проекта — открепляем таймер
+    const activeTask = tasks.find((t) => t.id === activeTaskId);
+  if (activeTask && activeTask.projectId === projectToDelete) {
+    stopTask();
+  }
+
+  await window.api.deleteProject(projectToDelete);
+  setProjects((prev) => prev.filter((p) => p.id !== projectToDelete));
+  setTasks((prev) => prev.filter((t) => t.projectId !== projectToDelete));
+  setProjectToDelete(null); // Закрываем модалку
   };
 
   const toggleFullscreen = async () => {
@@ -196,6 +221,7 @@ const stopTask = () => {
 
   const todayTasks = tasks.filter((t) => t.date === todayStr());
   const todayActive = todayTasks.filter((t) => !t.done);
+  const streak = calculateStreak(tasks);
 
   const hasBackground = !!timerSettings.backgroundImage;
 
@@ -243,6 +269,7 @@ const stopTask = () => {
             collapsed={collapsed}
             setCollapsed={setCollapsed}
             tasksToday={todayActive.length}
+            streak={streak}
           />
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-5xl mx-auto px-10 py-10">
@@ -253,7 +280,7 @@ const stopTask = () => {
     onAddTask={addPersonalTaskToday}
     onToggleTask={toggleTask}
     onSetReminder={setReminder}
-    onDeleteTask={deleteTask}
+    onDeleteTask={(id) => setTaskToDelete(id)}
     phase={phase}
     secondsLeft={secondsLeft}
     isPaused={isPaused}
@@ -276,13 +303,14 @@ const stopTask = () => {
     onAddProject={addProject}
     onAddTask={addTask}
     onToggleTask={toggleTask}
-    onDeleteTask={deleteTask}
-    onDeleteProject={deleteProject}
+    onDeleteTask={(id) => setTaskToDelete(id)}
+    onDeleteProject={(id) => setProjectToDelete(id)}
     activeTaskId={activeTaskId}
-    onStartTask={startTask}
+    onStartTask={startTaskAndNavigate}
     onStopTask={stopTask}
   />
 )}
+
               {page === 'calendar' && (
                 <CalendarPage
                   tasks={tasks}
@@ -302,9 +330,25 @@ const stopTask = () => {
                 />
               )}
             </div>
+            
           </div>
         </>
+        
       )}
+      <ConfirmModal
+  isOpen={!!taskToDelete}
+  title="Удалить задачу?"
+  message="Вы уверены, что хотите удалить эту задачу? Всё потраченное на неё время будет потеряно. Это действие нельзя отменить."
+  onConfirm={confirmDeleteTask}
+  onCancel={() => setTaskToDelete(null)}
+/>
+<ConfirmModal
+  isOpen={!!projectToDelete}
+  title="Удалить проект?"
+  message="Удаление проекта удалит все задачи внутри него, включая статистику и затраченное время. Это действие нельзя отменить."
+  onConfirm={confirmDeleteProject}
+  onCancel={() => setProjectToDelete(null)}
+/>
     </div>
   );
 };

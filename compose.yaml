@@ -1,0 +1,19 @@
+services:
+  tracker-focus:
+    build:
+      context: .
+    image: tracker-focus:local
+    environment:
+      DISPLAY: ${DISPLAY:-:0}
+      WAYLAND_DISPLAY: ${WAYLAND_DISPLAY:-wayland-0}
+      XDG_RUNTIME_DIR: /mnt/wslg/runtime-dir
+      PULSE_SERVER: unix:/mnt/wslg/PulseServer
+    volumes:
+      - /mnt/wslg:/mnt/wslg:ro
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - tracker-focus-data:/home/node/.config/tracker-focus
+    init: true
+    shm_size: 1gb
+
+volumes:
+  tracker-focus-data:
