@@ -8,13 +8,13 @@ import type { Task, Project, Priority } from '../types';
 interface Props {
   projects: Project[];
   tasks: Task[];
-  onAddProject: (name: string) => void;
+  onAddProject: (name: string) => Promise<void>;
   onAddTask: (
     projectId: string,
     name: string,
     priority: Priority,
     date: string
-  ) => void;
+  ) => Promise<void>;
   onToggleTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
   onDeleteProject: (id: string) => void;
@@ -36,26 +36,42 @@ export const ProjectsPage: React.FC<Props> = ({
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [isAddingProject, setIsAddingProject] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
+  const [projectSubmissionError, setProjectSubmissionError] = useState<string | null>(null);
 
   const [isAddingTask, setIsAddingTask] = useState(false);
   const [newTaskName, setNewTaskName] = useState('');
+  const [taskSubmissionError, setTaskSubmissionError] = useState<string | null>(null);
   const [newTaskPriority, setNewTaskPriority] = useState<Priority>('Средний');
   const [newTaskDate, setNewTaskDate] = useState(todayStr());
 
-  const submitProject = () => {
+  const submitProject = async () => {
     if (!newProjectName.trim()) return;
-    onAddProject(newProjectName.trim());
-    setNewProjectName('');
-    setIsAddingProject(false);
+    setProjectSubmissionError(null);
+    try {
+      await onAddProject(newProjectName.trim());
+      setNewProjectName('');
+      setIsAddingProject(false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('Не удалось создать проект:', error);
+      setProjectSubmissionError(message);
+    }
   };
 
-  const submitTask = () => {
+  const submitTask = async () => {
     if (!selectedProjectId || !newTaskName.trim()) return;
-    onAddTask(selectedProjectId, newTaskName.trim(), newTaskPriority, newTaskDate);
-    setNewTaskName('');
-    setNewTaskPriority('Средний');
-    setNewTaskDate(todayStr());
-    setIsAddingTask(false);
+    setTaskSubmissionError(null);
+    try {
+      await onAddTask(selectedProjectId, newTaskName.trim(), newTaskPriority, newTaskDate);
+      setNewTaskName('');
+      setNewTaskPriority('Средний');
+      setNewTaskDate(todayStr());
+      setIsAddingTask(false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('Не удалось создать задачу проекта:', error);
+      setTaskSubmissionError(message);
+    }
   };
 
   if (selectedProjectId) {
@@ -112,11 +128,19 @@ export const ProjectsPage: React.FC<Props> = ({
               borderRadius: 4,
             }}
           >
+            {taskSubmissionError && (
+              <div role="alert" className="text-[13px]" style={{ color: 'var(--red)' }}>
+                Не удалось создать задачу: {taskSubmissionError}
+              </div>
+            )}
             <div className="flex flex-col gap-3">
               <input
                 type="text"
                 value={newTaskName}
-                onChange={(e) => setNewTaskName(e.target.value)}
+                onChange={(e) => {
+                  setNewTaskName(e.target.value);
+                  setTaskSubmissionError(null);
+                }}
                 placeholder="Название задачи..."
                 autoFocus
                 className="w-full bg-transparent outline-none text-[14px] pb-2 border-b"
@@ -310,17 +334,25 @@ export const ProjectsPage: React.FC<Props> = ({
 
       {isAddingProject && (
         <div
-          className="mb-4 p-4 flex items-center gap-3"
+          className="mb-4 p-4 flex flex-wrap items-center gap-3"
           style={{
             background: 'var(--panel)',
             border: '1px solid var(--line)',
             borderRadius: 4,
           }}
         >
+          {projectSubmissionError && (
+            <div role="alert" className="basis-full text-[13px]" style={{ color: 'var(--red)' }}>
+              Не удалось создать проект: {projectSubmissionError}
+            </div>
+          )}
           <input
             type="text"
             value={newProjectName}
-            onChange={(e) => setNewProjectName(e.target.value)}
+            onChange={(e) => {
+              setNewProjectName(e.target.value);
+              setProjectSubmissionError(null);
+            }}
             onKeyDown={(e) => e.key === 'Enter' && submitProject()}
             placeholder="Название проекта..."
             autoFocus

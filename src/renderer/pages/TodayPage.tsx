@@ -17,7 +17,7 @@ import type { Task, Project, TimerSettings } from '../types';
 interface Props {
   tasks: Task[];
   projects: Project[];
-  onAddTask: (name: string) => void;
+  onAddTask: (name: string) => Promise<void>;
   onToggleTask: (id: string) => void;
   onSetReminder: (id: string, time: string | null) => void;
   phase: 'work' | 'break';
@@ -57,6 +57,7 @@ export const TodayPage: React.FC<Props> = ({
 }) => {
   const [isAdding, setIsAdding] = useState(false);
   const [newTaskName, setNewTaskName] = useState('');
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [projectFilter, setProjectFilter] = useState<string | null>(null);
   const [editingReminder, setEditingReminder] = useState<string | null>(null);
 
@@ -72,11 +73,18 @@ export const TodayPage: React.FC<Props> = ({
   const totalSeconds =
     phase === 'work' ? settings.workMinutes * 60 : settings.breakMinutes * 60;
 
-  const submit = () => {
+  const submit = async () => {
     if (!newTaskName.trim()) return;
-    onAddTask(newTaskName.trim());
-    setNewTaskName('');
-    setIsAdding(false);
+    setSubmissionError(null);
+    try {
+      await onAddTask(newTaskName.trim());
+      setNewTaskName('');
+      setIsAdding(false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('Не удалось создать задачу:', error);
+      setSubmissionError(message);
+    }
   };
 
   const projectColor = (id: string | null) =>
@@ -246,17 +254,25 @@ export const TodayPage: React.FC<Props> = ({
 
       {isAdding && (
         <div
-          className="mb-4 p-4 flex items-center gap-3"
+          className="mb-4 p-4 flex flex-wrap items-center gap-3"
           style={{
             background: 'var(--panel)',
             border: '1px solid var(--line)',
             borderRadius: 4,
           }}
         >
+          {submissionError && (
+            <div role="alert" className="basis-full text-[13px]" style={{ color: 'var(--red)' }}>
+              Не удалось создать задачу: {submissionError}
+            </div>
+          )}
           <input
             type="text"
             value={newTaskName}
-            onChange={(e) => setNewTaskName(e.target.value)}
+            onChange={(e) => {
+              setNewTaskName(e.target.value);
+              setSubmissionError(null);
+            }}
             onKeyDown={(e) => e.key === 'Enter' && submit()}
             placeholder="Название личной задачи на сегодня..."
             autoFocus

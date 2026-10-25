@@ -119,7 +119,7 @@ const App: React.FC = () => {
   };
 
   const addPersonalTaskToday = (name: string) => {
-    addTask(null, name, 'Средний', todayStr());
+    return addTask(null, name, 'Средний', todayStr());
   };
 
 
