@@ -3,6 +3,9 @@ import type {
   AuthCredentials,
   AuthResult,
   AuthSession,
+  Attachment,
+  ProjectMember,
+  ProjectMemberRole,
   Project,
   SyncActionType,
   SyncQueueItem,
@@ -48,6 +51,44 @@ contextBridge.exposeInMainWorld('api', {
     table: 'projects' | 'tasks' | 'users' | 'project_access' | 'comments',
     id: string,
   ) => ipcRenderer.invoke('db:markAsSynced', table, id),
+  selectAttachments: () =>
+    ipcRenderer.invoke('attachments:select') as Promise<string[]>,
+  addAttachments: (
+    projectId: string | null,
+    taskId: string | null,
+    sourcePaths: string[],
+  ) => ipcRenderer.invoke(
+    'attachments:add',
+    projectId,
+    taskId,
+    sourcePaths,
+  ) as Promise<Attachment[]>,
+  getAttachments: (
+    projectId: string | null,
+    taskId: string | null,
+  ) => ipcRenderer.invoke(
+    'attachments:get',
+    projectId,
+    taskId,
+  ) as Promise<Attachment[]>,
+  openAttachment: (id: string) =>
+    ipcRenderer.invoke('attachments:open', id) as Promise<boolean>,
+  deleteAttachment: (id: string) =>
+    ipcRenderer.invoke('attachments:delete', id) as Promise<void>,
+  inviteProjectMember: (
+    projectId: string,
+    email: string,
+    role: Exclude<ProjectMemberRole, 'owner'>,
+  ) => ipcRenderer.invoke(
+    'projects:invite',
+    projectId,
+    email,
+    role,
+  ) as Promise<{ success: boolean; error?: string }>,
+  getProjectMembers: (projectId: string) =>
+    ipcRenderer.invoke('projects:getMembers', projectId) as Promise<ProjectMember[]>,
+  removeProjectMember: (projectId: string, memberId: string) =>
+    ipcRenderer.invoke('projects:removeMember', projectId, memberId),
   checkAuth: () => ipcRenderer.invoke('auth:check') as Promise<AuthSession | undefined>,
   login: (credentials: AuthCredentials) =>
     ipcRenderer.invoke('auth:login', credentials) as Promise<AuthResult>,

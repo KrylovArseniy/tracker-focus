@@ -82,4 +82,25 @@ export interface Project {
   title: string;
   description?: string;
   color: string;
+  role?: 'owner' | 'editor' | 'viewer';
+}
+
+export type ProjectMemberRole = 'owner' | 'editor' | 'viewer';
+
+export interface ProjectMember {
+  id: string;
+  email: string;
+  username?: string;
+  role: ProjectMemberRole;
+}
+
+export interface Attachment {
+  id: string;
+  ownerId: string;
+  projectId: string | null;
+  taskId: string | null;
+  name: string;
+  mimeType: string | null;
+  size: number;
+  createdAt: string;
 }

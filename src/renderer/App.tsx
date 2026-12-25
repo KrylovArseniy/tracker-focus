@@ -130,7 +130,8 @@ const App: React.FC = () => {
     projectId: string | null,
     name: string,
     priority: Priority,
-    date: string
+    date: string,
+    filePaths: string[] = []
   ) => {
     const newTask: Task = {
       id: uid(),
@@ -147,11 +148,14 @@ const App: React.FC = () => {
       lastWorkedAt: null,
     };
     await window.api.addTask(newTask);
+    if (filePaths.length) {
+      await window.api.addAttachments(projectId, newTask.id, filePaths);
+    }
     setTasks((prev) => [...prev, newTask]);
   };
 
-  const addPersonalTaskToday = (name: string) => {
-    return addTask(null, name, 'Средний', todayStr());
+  const addPersonalTaskToday = (name: string, filePaths: string[] = []) => {
+    return addTask(null, name, 'Средний', todayStr(), filePaths);
   };
 
   const startTask = (taskId: string) => {
@@ -208,7 +212,7 @@ const App: React.FC = () => {
     );
   };
 
-  const addProject = async (name: string) => {
+  const addProject = async (name: string, filePaths: string[] = []) => {
     if (!currentUser) return;
     const color = PROJECT_COLORS[projects.length % PROJECT_COLORS.length];
     const newProject: Project = {
@@ -218,6 +222,9 @@ const App: React.FC = () => {
       color,
     };
     await window.api.addProject(newProject);
+    if (filePaths.length) {
+      await window.api.addAttachments(newProject.id, null, filePaths);
+    }
     setProjects((prev) => [...prev, newProject]);
   };
 

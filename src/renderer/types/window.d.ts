@@ -3,7 +3,10 @@ import type {
   AuthResult,
   AuthSession,
   AuthUser,
+  Attachment,
   Project,
+  ProjectMember,
+  ProjectMemberRole,
   SyncActionType,
   SyncQueueItem,
   Task,
@@ -48,6 +51,25 @@ declare global {
         table: 'projects' | 'tasks' | 'users' | 'project_access' | 'comments',
         id: string
       ) => Promise<void>;
+      selectAttachments: () => Promise<string[]>;
+      addAttachments: (
+        projectId: string | null,
+        taskId: string | null,
+        sourcePaths: string[]
+      ) => Promise<Attachment[]>;
+      getAttachments: (
+        projectId: string | null,
+        taskId: string | null
+      ) => Promise<Attachment[]>;
+      openAttachment: (id: string) => Promise<boolean>;
+      deleteAttachment: (id: string) => Promise<void>;
+      inviteProjectMember: (
+        projectId: string,
+        email: string,
+        role: Exclude<ProjectMemberRole, 'owner'>
+      ) => Promise<{ success: boolean; error?: string }>;
+      getProjectMembers: (projectId: string) => Promise<ProjectMember[]>;
+      removeProjectMember: (projectId: string, memberId: string) => Promise<void>;
       checkAuth: () => Promise<AuthSession | undefined>;
       login: (credentials: AuthCredentials) => Promise<AuthResult>;
       register: (credentials: AuthCredentials) => Promise<AuthResult>;

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Notification } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
 import path from 'path';
 import * as db from './database';
 
@@ -125,6 +125,45 @@ ipcMain.handle(
   'db:markAsSynced',
   (_, table: 'projects' | 'tasks' | 'users' | 'project_access' | 'comments', id: string) =>
     db.markAsSynced(table, id)
+);
+
+ipcMain.handle('attachments:select', async () => {
+  const result = await dialog.showOpenDialog({
+    properties: ['openFile', 'multiSelections'],
+  });
+  return result.canceled ? [] : result.filePaths;
+});
+ipcMain.handle(
+  'attachments:add',
+  (_, projectId: string | null, taskId: string | null, sourcePaths: string[]) =>
+    db.addAttachments(projectId, taskId, sourcePaths),
+);
+ipcMain.handle(
+  'attachments:get',
+  (_, projectId: string | null, taskId: string | null) =>
+    db.getAttachments(projectId, taskId),
+);
+ipcMain.handle('attachments:open', async (_, id: string) => {
+  const filePath = db.openAttachment(id);
+  if (!filePath) return false;
+  await shell.openPath(filePath);
+  return true;
+});
+ipcMain.handle('attachments:delete', (_, id: string) => db.deleteAttachment(id));
+
+ipcMain.handle(
+  'projects:invite',
+  (_, projectId: string, email: string, role: 'editor' | 'viewer') =>
+    db.inviteProjectMember(projectId, email, role),
+);
+ipcMain.handle(
+  'projects:getMembers',
+  (_, projectId: string) => db.getProjectMembers(projectId),
+);
+ipcMain.handle(
+  'projects:removeMember',
+  (_, projectId: string, memberId: string) =>
+    db.removeProjectMember(projectId, memberId),
 );
 
 ipcMain.handle('auth:register', (_, credentials: db.AuthCredentials) =>

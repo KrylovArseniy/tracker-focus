@@ -7,6 +7,7 @@ import {
   Maximize2,
   X,
   Play,
+  Paperclip,
 } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { FocusDial } from '../components/FocusDial';
@@ -17,7 +18,7 @@ import type { Task, Project, TimerSettings } from '../types';
 interface Props {
   tasks: Task[];
   projects: Project[];
-  onAddTask: (name: string) => Promise<void>;
+  onAddTask: (name: string, filePaths: string[]) => Promise<void>;
   onToggleTask: (id: string) => void;
   onSetReminder: (id: string, time: string | null) => void;
   phase: 'work' | 'break';
@@ -60,6 +61,7 @@ export const TodayPage: React.FC<Props> = ({
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [projectFilter, setProjectFilter] = useState<string | null>(null);
   const [editingReminder, setEditingReminder] = useState<string | null>(null);
+  const [newTaskFiles, setNewTaskFiles] = useState<string[]>([]);
 
   const visibleTasks = tasks.filter(
     (task) =>
@@ -77,8 +79,9 @@ export const TodayPage: React.FC<Props> = ({
     if (!newTaskName.trim()) return;
     setSubmissionError(null);
     try {
-      await onAddTask(newTaskName.trim());
+      await onAddTask(newTaskName.trim(), newTaskFiles);
       setNewTaskName('');
+      setNewTaskFiles([]);
       setIsAdding(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -279,6 +282,22 @@ export const TodayPage: React.FC<Props> = ({
             className="flex-1 bg-transparent outline-none text-[14px]"
             style={{ color: 'var(--text)' }}
           />
+          <button
+            type="button"
+            onClick={async () => {
+              const paths = await window.api.selectAttachments();
+              setNewTaskFiles((current) => [...current, ...paths]);
+            }}
+            className="flex items-center gap-1.5 px-3 py-2 text-[12px]"
+            style={{
+              color: 'var(--text-dim)',
+              border: '1px solid var(--line)',
+              borderRadius: 3,
+            }}
+          >
+            <Paperclip size={13} />
+            Файлы{newTaskFiles.length ? ` (${newTaskFiles.length})` : ''}
+          </button>
           <button
             onClick={submit}
             className="px-4 py-2 text-[13px] font-semibold"

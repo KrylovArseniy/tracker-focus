@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
 import path from 'path';
+import fs from 'fs';
 import { app } from 'electron';
 import bcrypt from 'bcrypt';
 
@@ -37,6 +38,7 @@ db.exec(`
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'editor',
     created_at TEXT NOT NULL,
     is_synced INTEGER DEFAULT 0,
     UNIQUE(project_id, user_id),
@@ -100,6 +102,24 @@ db.exec(`
     payload TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS attachments (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    project_id TEXT,
+    task_id TEXT,
+    name TEXT NOT NULL,
+    stored_name TEXT NOT NULL,
+    mime_type TEXT,
+    size INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    is_synced INTEGER DEFAULT 0,
+    FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+    CHECK ((project_id IS NOT NULL AND task_id IS NULL) OR
+           (project_id IS NULL AND task_id IS NOT NULL))
+  );
 `);
 
 const columnsFor = (table: string): Set<string> => {
@@ -139,6 +159,7 @@ const migrate = db.transaction(() => {
   addColumnIfMissing('tasks', 'reminder_fired', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing('tasks', 'completed_at', 'TEXT');
   addColumnIfMissing('tasks', 'is_synced', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('project_access', 'role', "TEXT NOT NULL DEFAULT 'editor'");
 
   if (columnsFor('projects').has('name')) {
     db.exec(`UPDATE projects SET title = name WHERE title IS NULL OR title = ''`);
@@ -241,6 +262,27 @@ export interface Project {
   title: string;
   description?: string;
   color: string;
+  role?: 'owner' | 'editor' | 'viewer';
+}
+
+export type ProjectMemberRole = 'owner' | 'editor' | 'viewer';
+
+export interface ProjectMember {
+  id: string;
+  email: string;
+  username?: string;
+  role: ProjectMemberRole;
+}
+
+export interface Attachment {
+  id: string;
+  ownerId: string;
+  projectId: string | null;
+  taskId: string | null;
+  name: string;
+  mimeType: string | null;
+  size: number;
+  createdAt: string;
 }
 
 export interface Task {
@@ -309,11 +351,12 @@ export const clearSession = (): void => {
 export const getProjects = (): Project[] => {
   const userId = getLocalUserId();
   const rows = db.prepare(`
-    SELECT p.*
+    SELECT DISTINCT p.*, pa.role AS access_role
     FROM projects p
-    WHERE p.owner_id = ?
+    LEFT JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = ?
+    WHERE p.owner_id = ? OR pa.user_id = ?
     ORDER BY p.created_at
-  `).all(userId) as Record<string, unknown>[];
+  `).all(userId, userId, userId) as Record<string, unknown>[];
 
   return rows.map((row) => ({
     id: String(row.id),
@@ -321,6 +364,9 @@ export const getProjects = (): Project[] => {
     title: String(row.title),
     description: row.description == null ? undefined : String(row.description),
     color: row.color == null ? '#ff9d1c' : String(row.color),
+    role: String(row.owner_id) === userId
+      ? 'owner'
+      : ((row.access_role as 'editor' | 'viewer') ?? 'viewer'),
   }));
 };
 
@@ -381,9 +427,25 @@ export const deleteProject = (id: string): void => {
       { id: string }[];
     const removeTaskQueue = db.prepare('DELETE FROM sync_queue WHERE entity_id = ?');
     taskIds.forEach(({ id: taskId }) => removeTaskQueue.run(taskId));
+    taskIds.forEach(({ id: taskId }) => {
+      const taskAttachments = db.prepare(
+        'SELECT stored_name FROM attachments WHERE task_id = ?',
+      ).all(taskId) as { stored_name: string }[];
+      taskAttachments.forEach(({ stored_name }) => {
+        const filePath = path.join(getAttachmentsDir(), taskId, stored_name);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      });
+    });
     db.prepare('DELETE FROM tasks WHERE project_id = ? AND owner_id = ?')
       .run(id, getLocalUserId());
     db.prepare('DELETE FROM project_access WHERE project_id = ?').run(id);
+    const projectAttachments = db.prepare(
+      'SELECT stored_name FROM attachments WHERE project_id = ?',
+    ).all(id) as { stored_name: string }[];
+    projectAttachments.forEach(({ stored_name }) => {
+      const filePath = path.join(getAttachmentsDir(), id, stored_name);
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    });
     db.prepare('DELETE FROM projects WHERE id = ?').run(id);
   });
   remove();
@@ -393,9 +455,26 @@ export const getTasks = (projectId?: string): Task[] => {
   const userId = getLocalUserId();
   const rows = projectId
     ? db.prepare(
-      'SELECT * FROM tasks WHERE owner_id = ? AND project_id = ? ORDER BY created_at'
-    ).all(userId, projectId)
-    : db.prepare('SELECT * FROM tasks WHERE owner_id = ? ORDER BY created_at').all(userId);
+      `SELECT t.* FROM tasks t
+       WHERE t.project_id = ?
+         AND (
+           t.owner_id = ?
+           OR EXISTS (
+             SELECT 1 FROM project_access pa
+             WHERE pa.project_id = t.project_id AND pa.user_id = ?
+           )
+         )
+       ORDER BY t.created_at`
+    ).all(projectId, userId, userId)
+    : db.prepare(
+      `SELECT t.* FROM tasks t
+       WHERE t.owner_id = ?
+          OR EXISTS (
+            SELECT 1 FROM project_access pa
+            WHERE pa.project_id = t.project_id AND pa.user_id = ?
+          )
+       ORDER BY t.created_at`
+    ).all(userId, userId);
 
   return (rows as Record<string, unknown>[]).map((row) => ({
     id: String(row.id),
@@ -419,9 +498,17 @@ export const addTask = (task: Task): void => {
   const ownerId = getLocalUserId();
   if (task.projectId) {
     const project = db.prepare(
-      'SELECT 1 FROM projects WHERE id = ? AND owner_id = ?'
-    ).get(task.projectId, ownerId);
-    if (!project) {
+      `SELECT p.owner_id,
+              pa.role AS access_role
+       FROM projects p
+       LEFT JOIN project_access pa
+         ON pa.project_id = p.id AND pa.user_id = ?
+       WHERE p.id = ?`
+    ).get(ownerId, task.projectId) as
+      | { owner_id: string; access_role: string | null }
+      | undefined;
+    if (!project ||
+        (project.owner_id !== ownerId && project.access_role === 'viewer')) {
       throw new Error('Project does not exist or does not belong to the current user');
     }
   }
@@ -450,11 +537,22 @@ export const addTask = (task: Task): void => {
 export const toggleTask = (id: string, done: boolean): void => {
   const completedAt = done ? new Date().toISOString() : null;
   const status: TaskStatus = done ? 'done' : 'todo';
+  const userId = getLocalUserId();
   const result = db.prepare(`
     UPDATE tasks
     SET done = ?, status = ?, completed_at = ?, is_synced = 0
-    WHERE id = ? AND owner_id = ?
-  `).run(done ? 1 : 0, status, completedAt, id, getLocalUserId());
+    WHERE id = ?
+      AND (
+        owner_id = ?
+        OR EXISTS (
+          SELECT 1 FROM projects p
+          JOIN project_access pa ON pa.project_id = p.id
+          WHERE p.id = tasks.project_id
+            AND pa.user_id = ?
+            AND pa.role != 'viewer'
+        )
+      )
+  `).run(done ? 1 : 0, status, completedAt, id, userId, userId);
   if (result.changes === 0) return;
   addToSyncQueue('UPDATE_TASK', id, { id, done, status, completedAt });
 };
@@ -463,8 +561,19 @@ export const deleteTask = (id: string): void => {
   const userId = getLocalUserId();
   const remove = db.transaction(() => {
     const task = db.prepare(
-      'SELECT is_synced FROM tasks WHERE id = ? AND owner_id = ?'
-    ).get(id, userId) as
+      `SELECT t.is_synced
+       FROM tasks t
+       WHERE t.id = ?
+         AND (
+           t.owner_id = ?
+           OR EXISTS (
+             SELECT 1 FROM project_access pa
+             WHERE pa.project_id = t.project_id
+               AND pa.user_id = ?
+               AND pa.role != 'viewer'
+           )
+         )`
+    ).get(id, userId, userId) as
       | { is_synced: number }
       | undefined;
     if (!task) return;
@@ -484,34 +593,85 @@ export const deleteTask = (id: string): void => {
     } else {
       db.prepare('DELETE FROM sync_queue WHERE entity_id = ?').run(id);
     }
-    db.prepare('DELETE FROM tasks WHERE id = ? AND owner_id = ?').run(id, userId);
+    const taskAttachments = db.prepare(
+      'SELECT stored_name FROM attachments WHERE task_id = ?',
+    ).all(id) as { stored_name: string }[];
+    taskAttachments.forEach(({ stored_name }) => {
+      const filePath = path.join(getAttachmentsDir(), id, stored_name);
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    });
+    db.prepare(`
+      DELETE FROM tasks
+      WHERE id = ?
+        AND (
+          owner_id = ?
+          OR EXISTS (
+            SELECT 1 FROM project_access pa
+            WHERE pa.project_id = tasks.project_id
+              AND pa.user_id = ?
+              AND pa.role != 'viewer'
+          )
+        )
+    `).run(id, userId, userId);
   });
   remove();
 };
 
 export const setReminder = (id: string, time: string | null, fired: boolean): void => {
+  const userId = getLocalUserId();
   const result = db.prepare(`
     UPDATE tasks
     SET reminder_time = ?, reminder_fired = ?, is_synced = 0
-    WHERE id = ? AND owner_id = ?
-  `).run(time, fired ? 1 : 0, id, getLocalUserId());
+    WHERE id = ?
+      AND (
+        owner_id = ?
+        OR EXISTS (
+          SELECT 1 FROM project_access pa
+          WHERE pa.project_id = tasks.project_id
+            AND pa.user_id = ?
+            AND pa.role != 'viewer'
+        )
+      )
+  `).run(time, fired ? 1 : 0, id, userId, userId);
   if (result.changes === 0) return;
   addToSyncQueue('UPDATE_TASK', id, { id, reminderTime: time, reminderFired: fired });
 };
 
 export const markReminderFired = (id: string): void => {
-  db.prepare('UPDATE tasks SET reminder_fired = 1 WHERE id = ? AND owner_id = ?')
-    .run(id, getLocalUserId());
+  const userId = getLocalUserId();
+  db.prepare(`
+    UPDATE tasks SET reminder_fired = 1
+    WHERE id = ?
+      AND (
+        owner_id = ?
+        OR EXISTS (
+          SELECT 1 FROM project_access pa
+          WHERE pa.project_id = tasks.project_id
+            AND pa.user_id = ?
+            AND pa.role != 'viewer'
+        )
+      )
+  `).run(id, userId, userId);
 };
 
 export const addTimeToTask = (id: string, seconds: number): void => {
   if (seconds <= 0) return;
   const workedAt = new Date().toISOString();
+  const userId = getLocalUserId();
   const result = db.prepare(`
     UPDATE tasks
     SET time_spent = time_spent + ?, last_worked_at = ?, is_synced = 0
-    WHERE id = ? AND owner_id = ?
-  `).run(seconds, workedAt, id, getLocalUserId());
+    WHERE id = ?
+      AND (
+        owner_id = ?
+        OR EXISTS (
+          SELECT 1 FROM project_access pa
+          WHERE pa.project_id = tasks.project_id
+            AND pa.user_id = ?
+            AND pa.role != 'viewer'
+        )
+      )
+  `).run(seconds, workedAt, id, userId, userId);
   if (result.changes === 0) return;
   addToSyncQueue('UPDATE_TASK', id, { id, addedTime: seconds, lastWorkedAt: workedAt });
 };
@@ -544,6 +704,220 @@ export const markAsSynced = (
   id: string,
 ): void => {
   db.prepare(`UPDATE "${table}" SET is_synced = 1 WHERE id = ?`).run(id);
+};
+
+export const inviteProjectMember = (
+  projectId: string,
+  email: string,
+  role: Exclude<ProjectMemberRole, 'owner'>,
+): { success: boolean; error?: string } => {
+  const userId = getLocalUserId();
+  const normalizedEmail = email.trim().toLowerCase();
+  const project = db.prepare(
+    'SELECT id FROM projects WHERE id = ? AND owner_id = ?',
+  ).get(projectId, userId);
+  if (!project) return { success: false, error: 'Проект не найден или нет прав владельца' };
+
+  const user = db.prepare(
+    'SELECT id, email FROM users WHERE lower(email) = ?',
+  ).get(normalizedEmail) as { id: string; email: string } | undefined;
+  if (!user) return { success: false, error: 'Пользователь с таким email не найден' };
+  if (user.id === userId) return { success: false, error: 'Нельзя пригласить самого себя' };
+
+  db.prepare(`
+    INSERT INTO project_access (id, project_id, user_id, role, created_at, is_synced)
+    VALUES (?, ?, ?, ?, ?, 0)
+    ON CONFLICT(project_id, user_id) DO UPDATE SET role = excluded.role
+  `).run(randomUUID(), projectId, user.id, role, new Date().toISOString());
+  return { success: true };
+};
+
+export const getProjectMembers = (projectId: string): ProjectMember[] => {
+  const userId = getLocalUserId();
+  const project = db.prepare(
+    'SELECT owner_id FROM projects WHERE id = ?',
+  ).get(projectId) as { owner_id: string } | undefined;
+  if (!project) return [];
+
+  const hasAccess = project.owner_id === userId || db.prepare(`
+    SELECT 1 FROM project_access
+    WHERE project_id = ? AND user_id = ?
+  `).get(projectId, userId);
+  if (!hasAccess) return [];
+
+  const owner = db.prepare(`
+    SELECT u.id, u.email, u.username
+    FROM users u
+    JOIN projects p ON p.owner_id = u.id
+    WHERE p.id = ?
+  `).get(projectId) as { id: string; email: string; username: string | null } | undefined;
+
+  const members = db.prepare(`
+    SELECT u.id, u.email, u.username, pa.role
+    FROM project_access pa
+    JOIN users u ON u.id = pa.user_id
+    WHERE pa.project_id = ?
+    ORDER BY pa.created_at
+  `).all(projectId) as { id: string; email: string; username: string | null; role: ProjectMemberRole }[];
+
+  return [
+    ...(owner ? [{
+      id: owner.id,
+      email: owner.email,
+      username: owner.username ?? undefined,
+      role: 'owner' as const,
+    }] : []),
+    ...members.map((member) => ({
+      id: member.id,
+      email: member.email,
+      username: member.username ?? undefined,
+      role: member.role,
+    })),
+  ];
+};
+
+export const removeProjectMember = (projectId: string, memberId: string): void => {
+  const userId = getLocalUserId();
+  db.prepare(
+    'DELETE FROM project_access WHERE project_id = ? AND user_id = ? AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND owner_id = ?)',
+  ).run(projectId, memberId, projectId, userId);
+};
+
+const getAttachmentsDir = (): string => {
+  const dir = path.join(app.getPath('userData'), 'attachments');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+const canAccessAttachmentEntity = (
+  projectId: string | null,
+  taskId: string | null,
+): boolean => {
+  const userId = getLocalUserId();
+  if (projectId) {
+    return Boolean(db.prepare(`
+      SELECT 1 FROM projects p
+      LEFT JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = ?
+      WHERE p.id = ? AND (p.owner_id = ? OR pa.user_id = ?)
+    `).get(userId, projectId, userId, userId));
+  }
+  if (taskId) {
+    return Boolean(db.prepare(`
+      SELECT 1 FROM tasks t
+      LEFT JOIN projects p ON p.id = t.project_id
+      LEFT JOIN project_access pa ON pa.project_id = p.id AND pa.user_id = ?
+      WHERE t.id = ? AND (
+        t.owner_id = ? OR pa.user_id = ?
+      )
+    `).get(userId, taskId, userId, userId));
+  }
+  return false;
+};
+
+export const addAttachments = (
+  projectId: string | null,
+  taskId: string | null,
+  sourcePaths: string[],
+): Attachment[] => {
+  if (!canAccessAttachmentEntity(projectId, taskId)) {
+    throw new Error('Нет доступа к этому проекту или задаче');
+  }
+
+  const userId = getLocalUserId();
+  const baseDir = getAttachmentsDir();
+  const entityDir = path.join(baseDir, taskId ?? projectId ?? 'personal');
+  fs.mkdirSync(entityDir, { recursive: true });
+
+  return sourcePaths.map((sourcePath) => {
+    const id = randomUUID();
+    const originalName = path.basename(sourcePath);
+    const safeName = originalName.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_');
+    const storedName = `${id}-${safeName}`;
+    const targetPath = path.join(entityDir, storedName);
+    fs.copyFileSync(sourcePath, targetPath);
+    const size = fs.statSync(targetPath).size;
+
+    db.prepare(`
+      INSERT INTO attachments (
+        id, owner_id, project_id, task_id, name, stored_name,
+        mime_type, size, created_at, is_synced
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+    `).run(
+      id,
+      userId,
+      projectId,
+      taskId,
+      originalName,
+      storedName,
+      null,
+      size,
+      new Date().toISOString(),
+    );
+
+    return {
+      id,
+      ownerId: userId,
+      projectId,
+      taskId,
+      name: originalName,
+      mimeType: null,
+      size,
+      createdAt: new Date().toISOString(),
+    };
+  });
+};
+
+export const getAttachments = (
+  projectId: string | null,
+  taskId: string | null,
+): Attachment[] => {
+  if (!canAccessAttachmentEntity(projectId, taskId)) return [];
+
+  const rows = taskId
+    ? db.prepare('SELECT * FROM attachments WHERE task_id = ? ORDER BY created_at').all(taskId)
+    : db.prepare('SELECT * FROM attachments WHERE project_id = ? ORDER BY created_at').all(projectId);
+
+  return (rows as Record<string, unknown>[]).map((row) => ({
+    id: String(row.id),
+    ownerId: String(row.owner_id),
+    projectId: row.project_id == null ? null : String(row.project_id),
+    taskId: row.task_id == null ? null : String(row.task_id),
+    name: String(row.name),
+    mimeType: row.mime_type == null ? null : String(row.mime_type),
+    size: Number(row.size),
+    createdAt: String(row.created_at),
+  }));
+};
+
+export const openAttachment = (attachmentId: string): string | null => {
+  const attachment = db.prepare(
+    'SELECT * FROM attachments WHERE id = ?',
+  ).get(attachmentId) as Record<string, unknown> | undefined;
+  if (!attachment) return null;
+
+  const projectId = attachment.project_id == null ? null : String(attachment.project_id);
+  const taskId = attachment.task_id == null ? null : String(attachment.task_id);
+  if (!canAccessAttachmentEntity(projectId, taskId)) return null;
+
+  const entityDir = path.join(getAttachmentsDir(), taskId ?? projectId ?? 'personal');
+  const filePath = path.join(entityDir, String(attachment.stored_name));
+  return fs.existsSync(filePath) ? filePath : null;
+};
+
+export const deleteAttachment = (attachmentId: string): void => {
+  const attachment = db.prepare(
+    'SELECT * FROM attachments WHERE id = ?',
+  ).get(attachmentId) as Record<string, unknown> | undefined;
+  if (!attachment) return;
+
+  const projectId = attachment.project_id == null ? null : String(attachment.project_id);
+  const taskId = attachment.task_id == null ? null : String(attachment.task_id);
+  if (!canAccessAttachmentEntity(projectId, taskId)) return;
+
+  const entityDir = path.join(getAttachmentsDir(), taskId ?? projectId ?? 'personal');
+  const filePath = path.join(entityDir, String(attachment.stored_name));
+  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  db.prepare('DELETE FROM attachments WHERE id = ?').run(attachmentId);
 };
 
 

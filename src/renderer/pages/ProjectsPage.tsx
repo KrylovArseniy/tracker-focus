@@ -1,19 +1,27 @@
-import React, { useState } from 'react';
-import { Plus, Check, Clock, X, Play } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Plus, Check, Clock, X, Play, Paperclip, Users } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { PRIORITY_COLOR } from '../constants';
 import { todayStr } from '../utils/date';
-import type { Task, Project, Priority } from '../types';
+import type {
+  Task,
+  Project,
+  Priority,
+  Attachment,
+  ProjectMember,
+  ProjectMemberRole,
+} from '../types';
 
 interface Props {
   projects: Project[];
   tasks: Task[];
-  onAddProject: (name: string) => Promise<void>;
+  onAddProject: (name: string, filePaths: string[]) => Promise<void>;
   onAddTask: (
     projectId: string,
     name: string,
     priority: Priority,
-    date: string
+    date: string,
+    filePaths: string[]
   ) => Promise<void>;
   onToggleTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
@@ -43,13 +51,38 @@ export const ProjectsPage: React.FC<Props> = ({
   const [taskSubmissionError, setTaskSubmissionError] = useState<string | null>(null);
   const [newTaskPriority, setNewTaskPriority] = useState<Priority>('Средний');
   const [newTaskDate, setNewTaskDate] = useState(todayStr());
+  const [projectFiles, setProjectFiles] = useState<string[]>([]);
+  const [taskFiles, setTaskFiles] = useState<string[]>([]);
+  const [projectAttachments, setProjectAttachments] = useState<Attachment[]>([]);
+  const [taskAttachments, setTaskAttachments] = useState<Record<string, Attachment[]>>({});
+  const [members, setMembers] = useState<ProjectMember[]>([]);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<Exclude<ProjectMemberRole, 'owner'>>('editor');
+  const [inviteError, setInviteError] = useState('');
+
+  useEffect(() => {
+    if (!selectedProjectId) return;
+    void window.api.getAttachments(selectedProjectId, null).then(setProjectAttachments);
+    void window.api.getProjectMembers(selectedProjectId).then(setMembers);
+    void Promise.all(
+      tasks
+        .filter((task) => task.projectId === selectedProjectId)
+        .map(async (task) => [
+          task.id,
+          await window.api.getAttachments(null, task.id),
+        ] as const),
+    ).then((entries) => {
+      setTaskAttachments(Object.fromEntries(entries));
+    });
+  }, [selectedProjectId, tasks]);
 
   const submitProject = async () => {
     if (!newProjectName.trim()) return;
     setProjectSubmissionError(null);
     try {
-      await onAddProject(newProjectName.trim());
+      await onAddProject(newProjectName.trim(), projectFiles);
       setNewProjectName('');
+      setProjectFiles([]);
       setIsAddingProject(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -62,10 +95,17 @@ export const ProjectsPage: React.FC<Props> = ({
     if (!selectedProjectId || !newTaskName.trim()) return;
     setTaskSubmissionError(null);
     try {
-      await onAddTask(selectedProjectId, newTaskName.trim(), newTaskPriority, newTaskDate);
+      await onAddTask(
+        selectedProjectId,
+        newTaskName.trim(),
+        newTaskPriority,
+        newTaskDate,
+        taskFiles,
+      );
       setNewTaskName('');
       setNewTaskPriority('Средний');
       setNewTaskDate(todayStr());
+      setTaskFiles([]);
       setIsAddingTask(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -118,6 +158,154 @@ export const ProjectsPage: React.FC<Props> = ({
             </div>
           }
         />
+
+        <div
+          className="mb-4 p-4 grid grid-cols-1 md:grid-cols-2 gap-4"
+          style={{
+            background: 'var(--panel)',
+            border: '1px solid var(--line)',
+            borderRadius: 4,
+          }}
+        >
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <span className="flex items-center gap-2 text-[13px] font-medium">
+                <Paperclip size={14} /> Файлы проекта
+              </span>
+              <button
+                onClick={async () => {
+                  const paths = await window.api.selectAttachments();
+                  if (paths.length) {
+                    await window.api.addAttachments(project.id, null, paths);
+                    setProjectAttachments(await window.api.getAttachments(project.id, null));
+                  }
+                }}
+                className="px-3 py-1.5 text-[12px]"
+                style={{ border: '1px solid var(--line)', borderRadius: 3 }}
+              >
+                Прикрепить
+              </button>
+            </div>
+            {projectAttachments.length === 0 && (
+              <div className="text-[12px]" style={{ color: 'var(--text-faint)' }}>
+                Файлов пока нет
+              </div>
+            )}
+            {projectAttachments.map((attachment) => (
+              <div
+                key={attachment.id}
+                className="flex items-center justify-between py-1.5 text-[12px]"
+              >
+                <button
+                  onClick={() => window.api.openAttachment(attachment.id)}
+                  className="truncate text-left"
+                  style={{ color: 'var(--text)' }}
+                >
+                  {attachment.name}
+                </button>
+                <button
+                  onClick={async () => {
+                    await window.api.deleteAttachment(attachment.id);
+                    setProjectAttachments(await window.api.getAttachments(project.id, null));
+                  }}
+                  style={{ color: 'var(--text-faint)' }}
+                  title="Удалить файл"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <div className="flex items-center gap-2 mb-3 text-[13px] font-medium">
+              <Users size={14} /> Участники
+            </div>
+            {project.role === 'owner' ? (
+              <div className="flex flex-wrap gap-2 mb-3">
+                <input
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="email пользователя"
+                  className="flex-1 min-w-[180px] px-2 py-1.5 text-[12px]"
+                  style={{
+                    background: 'var(--bg)',
+                    color: 'var(--text)',
+                    border: '1px solid var(--line)',
+                    borderRadius: 3,
+                  }}
+                />
+                <select
+                  value={inviteRole}
+                  onChange={(e) =>
+                    setInviteRole(e.target.value as Exclude<ProjectMemberRole, 'owner'>)
+                  }
+                  className="px-2 py-1.5 text-[12px]"
+                  style={{
+                    background: 'var(--bg)',
+                    color: 'var(--text)',
+                    border: '1px solid var(--line)',
+                    borderRadius: 3,
+                  }}
+                >
+                  <option value="editor">Редактор</option>
+                  <option value="viewer">Наблюдатель</option>
+                </select>
+                <button
+                  onClick={async () => {
+                    setInviteError('');
+                    const result = await window.api.inviteProjectMember(
+                      project.id,
+                      inviteEmail,
+                      inviteRole,
+                    );
+                    if (!result.success) {
+                      setInviteError(result.error ?? 'Не удалось добавить пользователя');
+                      return;
+                    }
+                    setInviteEmail('');
+                    setMembers(await window.api.getProjectMembers(project.id));
+                  }}
+                  className="px-3 py-1.5 text-[12px]"
+                  style={{
+                    background: 'var(--amber)',
+                    color: '#16130a',
+                    borderRadius: 3,
+                  }}
+                >
+                  Пригласить
+                </button>
+              </div>
+            ) : null}
+            {inviteError && (
+              <div className="mb-2 text-[12px]" style={{ color: 'var(--red)' }}>
+                {inviteError}
+              </div>
+            )}
+            {members.map((member) => (
+              <div
+                key={member.id}
+                className="flex items-center justify-between py-1.5 text-[12px]"
+              >
+                <span>
+                  {member.email} · {member.role === 'owner' ? 'владелец' : member.role === 'editor' ? 'редактор' : 'наблюдатель'}
+                </span>
+                {project.role === 'owner' && member.role !== 'owner' && (
+                  <button
+                    onClick={async () => {
+                      await window.api.removeProjectMember(project.id, member.id);
+                      setMembers(await window.api.getProjectMembers(project.id));
+                    }}
+                    style={{ color: 'var(--text-faint)' }}
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
 
         {isAddingTask && (
           <div
@@ -184,6 +372,22 @@ export const ProjectsPage: React.FC<Props> = ({
                     }}
                   />
                 </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const paths = await window.api.selectAttachments();
+                    setTaskFiles((current) => [...current, ...paths]);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1 text-[12px]"
+                  style={{
+                    color: 'var(--text-dim)',
+                    border: '1px solid var(--line)',
+                    borderRadius: 3,
+                  }}
+                >
+                  <Paperclip size={12} />
+                  Файлы{taskFiles.length ? ` (${taskFiles.length})` : ''}
+                </button>
               </div>
               <div className="flex gap-3">
                 <button
@@ -281,6 +485,33 @@ export const ProjectsPage: React.FC<Props> = ({
                   )}
                 </div>
                 <div className="flex items-center gap-4 text-[12px]">
+                  <button
+                    onClick={async () => {
+                      const paths = await window.api.selectAttachments();
+                      if (paths.length) {
+                        await window.api.addAttachments(null, task.id, paths);
+                        const attachments = await window.api.getAttachments(null, task.id);
+                        setTaskAttachments((current) => ({
+                          ...current,
+                          [task.id]: attachments,
+                        }));
+                      } else if (taskAttachments[task.id]?.[0]) {
+                        await window.api.openAttachment(taskAttachments[task.id][0].id);
+                      }
+                    }}
+                    className="flex items-center gap-1"
+                    style={{ color: 'var(--text-faint)' }}
+                    title={
+                      taskAttachments[task.id]?.length
+                        ? `Файлы задачи: ${taskAttachments[task.id].length}`
+                        : 'Прикрепить файлы к задаче'
+                    }
+                  >
+                    <Paperclip size={12} />
+                    {!!taskAttachments[task.id]?.length && (
+                      <span>{taskAttachments[task.id].length}</span>
+                    )}
+                  </button>
                     <button
   onClick={() => onStartTask(task.id)}
   className="flex items-center gap-1.5 px-2 py-1"
@@ -359,6 +590,21 @@ export const ProjectsPage: React.FC<Props> = ({
             className="flex-1 bg-transparent outline-none text-[14px]"
             style={{ color: 'var(--text)' }}
           />
+          <button
+            type="button"
+            onClick={async () => {
+              const paths = await window.api.selectAttachments();
+              setProjectFiles((current) => [...current, ...paths]);
+            }}
+            className="flex items-center gap-1.5 px-3 py-2 text-[12px]"
+            style={{
+              color: 'var(--text-dim)',
+              border: '1px solid var(--line)',
+              borderRadius: 3,
+            }}
+          >
+            <Paperclip size={13} /> Файлы{projectFiles.length ? ` (${projectFiles.length})` : ''}
+          </button>
           <button
             onClick={submitProject}
             className="px-4 py-2 text-[13px] font-semibold"
