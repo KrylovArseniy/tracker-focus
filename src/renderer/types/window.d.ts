@@ -1,4 +1,13 @@
-import { Task } from "../../main/database";
+import type {
+  AuthCredentials,
+  AuthResult,
+  AuthSession,
+  AuthUser,
+  Project,
+  SyncActionType,
+  SyncQueueItem,
+  Task,
+} from './index';
 
 export {};
 
@@ -12,18 +21,37 @@ declare global {
       notify: (title: string, body: string) => Promise<boolean>;
 
       // БАЗА ДАННЫХ
-      getProjects: () => Promise<any[]>;
-      addProject: (project: any) => Promise<void>;
+      getProjects: () => Promise<Project[]>;
+      getCurrentUserId: () => Promise<string>;
+      addProject: (project: Project) => Promise<void>;
       deleteProject: (id: string) => Promise<void>;
 
-      getTasks: () => Promise<any[]>;
-      addTask: (task: any) => Promise<void>;
+      getTasks: () => Promise<Task[]>;
+      addTask: (task: Task) => Promise<void>;
       toggleTask: (id: string, done: boolean) => Promise<void>;
       deleteTask: (id: string) => Promise<void>;
       setReminder: (id: string, time: string | null, fired: boolean) => Promise<void>;
       markReminderFired: (id: string) => Promise<void>;
       addTimeToTask: (id: string, seconds: number) => Promise<void>;
       getTask: (id: string) => Promise<Task | undefined>;
+      saveSession: (token: string, userId: string, email: string) => Promise<void>;
+      getSession: () => Promise<AuthSession | undefined>;
+      clearSession: () => Promise<void>;
+      addToSyncQueue: (
+        actionType: SyncActionType,
+        entityId: string,
+        payload: unknown
+      ) => Promise<void>;
+      getSyncQueue: () => Promise<SyncQueueItem[]>;
+      removeFromSyncQueue: (queueId: number) => Promise<void>;
+      markAsSynced: (
+        table: 'projects' | 'tasks' | 'users' | 'project_access' | 'comments',
+        id: string
+      ) => Promise<void>;
+      checkAuth: () => Promise<AuthSession | undefined>;
+      login: (credentials: AuthCredentials) => Promise<AuthResult>;
+      register: (credentials: AuthCredentials) => Promise<AuthResult>;
+      logout: () => Promise<{ success: boolean }>;
     };
   }
 }

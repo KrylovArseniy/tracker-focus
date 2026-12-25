@@ -13,7 +13,7 @@
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
-    "postinstall": "electron-rebuild -f -w better-sqlite3"
+    "postinstall": "electron-rebuild -f -w better-sqlite3 -w bcrypt"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.0",
@@ -33,6 +33,8 @@
     "wait-on": "^7.0.0"
   },
   "dependencies": {
+    "@types/bcrypt": "^6.0.0",
+    "bcrypt": "^6.0.0",
     "better-sqlite3": "^12.9.0",
     "lucide-react": "^0.468.0",
     "react": "^18.2.0",

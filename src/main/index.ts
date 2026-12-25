@@ -76,7 +76,8 @@ ipcMain.handle('notify', (_event, title: string, body: string) => {
 // ============================================================
 
 ipcMain.handle('db:getProjects', () => db.getProjects());
-ipcMain.handle('db:addProject', (_, project) => db.addProject(project));
+ipcMain.handle('db:getCurrentUserId', () => db.getCurrentUserId());
+ipcMain.handle('db:addProject', (_, project: db.Project) => db.addProject(project));
 ipcMain.handle('db:deleteProject', (_, id: string) => db.deleteProject(id));
 
 // ============================================================
@@ -84,7 +85,7 @@ ipcMain.handle('db:deleteProject', (_, id: string) => db.deleteProject(id));
 // ============================================================
 
 ipcMain.handle('db:getTasks', () => db.getTasks());
-ipcMain.handle('db:addTask', (_, task) => db.addTask(task));
+ipcMain.handle('db:addTask', (_, task: db.Task) => db.addTask(task));
 ipcMain.handle('db:toggleTask', (_, id: string, done: boolean) =>
   db.toggleTask(id, done)
 );
@@ -108,3 +109,35 @@ ipcMain.handle(
 );
 
 ipcMain.handle('db:getTask', (_, id: string) => db.getTask(id));
+ipcMain.handle('db:saveSession', (_, token: string, userId: string, email: string) =>
+  db.saveSession(token, userId, email)
+);
+ipcMain.handle('db:getSession', () => db.getSession());
+ipcMain.handle('db:clearSession', () => db.clearSession());
+ipcMain.handle('db:addToSyncQueue', (_, actionType: db.SyncActionType, entityId: string, payload: unknown) =>
+  db.addToSyncQueue(actionType, entityId, payload)
+);
+ipcMain.handle('db:getSyncQueue', () => db.getSyncQueue());
+ipcMain.handle('db:removeFromSyncQueue', (_, queueId: number) =>
+  db.removeFromSyncQueue(queueId)
+);
+ipcMain.handle(
+  'db:markAsSynced',
+  (_, table: 'projects' | 'tasks' | 'users' | 'project_access' | 'comments', id: string) =>
+    db.markAsSynced(table, id)
+);
+
+ipcMain.handle('auth:register', (_, credentials: db.AuthCredentials) =>
+  db.registerUser(credentials.email, credentials.password)
+);
+ipcMain.handle('auth:login', (_, credentials: db.AuthCredentials) =>
+  db.loginUser(credentials.email, credentials.password)
+);
+ipcMain.handle('auth:logout', () => {
+  db.clearSession();
+  return { success: true };
+});
+
+ipcMain.handle('auth:check', () => {
+  return db.getSession();
+});

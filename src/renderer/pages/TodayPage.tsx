@@ -91,7 +91,7 @@ export const TodayPage: React.FC<Props> = ({
     projects.find((p) => p.id === id)?.color || 'var(--text-faint)';
 
   const projectName = (id: string | null) =>
-    projects.find((p) => p.id === id)?.name || 'Личное';
+    projects.find((p) => p.id === id)?.title || 'Личное';
 
   return (
     <div>
@@ -144,7 +144,7 @@ export const TodayPage: React.FC<Props> = ({
             borderRadius: 3,
           }}
         >
-          {t.name}
+          {t.title}
         </span>
         <button
           onClick={onStopTask}
@@ -356,7 +356,7 @@ export const TodayPage: React.FC<Props> = ({
                     className={`text-[14px] ${task.done ? 'line-through' : ''}`}
                     style={{ color: task.done ? 'var(--text-faint)' : 'var(--text)' }}
                   >
-                    {task.name}
+                    {task.title}
                   </span>
                   <span
                     className="text-[10px] px-2 py-0.5"

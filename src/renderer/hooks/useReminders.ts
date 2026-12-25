@@ -23,7 +23,7 @@ export const useReminders = (
             !task.reminderFired
           ) {
             if (notificationsEnabled) {
-              window.api.notify('Напоминание', task.name);
+              window.api.notify('Напоминание', task.title);
             }
             window.api.markReminderFired(task.id);
             return { ...task, reminderFired: true };

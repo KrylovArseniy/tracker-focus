@@ -9,12 +9,16 @@ interface Props {
   timerSettings: TimerSettings;
   setTimerSettings: (s: TimerSettings) => void;
   playSound: (name: string) => void;
+  onLogout: () => void;
+  userEmail: string;
 }
 
 export const SettingsPage: React.FC<Props> = ({
   timerSettings,
   setTimerSettings,
   playSound,
+  onLogout,
+  userEmail,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -410,6 +414,43 @@ export const SettingsPage: React.FC<Props> = ({
           hint="Каждое воскресенье в 19:00"
           control={<Toggle on={false} />}
         />
+      </div>
+
+      <div
+        className="mt-6"
+        style={{
+          background: 'var(--panel)',
+          border: '1px solid var(--line)',
+          borderRadius: 4,
+        }}
+      >
+        <div
+          className="px-6 py-3 border-b text-[12px]"
+          style={{ borderColor: 'var(--line)', color: 'var(--text-faint)' }}
+        >
+          Аккаунт
+        </div>
+        <div className="flex items-center justify-between px-6 py-5">
+          <div>
+            <div className="text-[14px]" style={{ color: 'var(--text)' }}>
+              Вы вошли как
+            </div>
+            <div className="text-[12px] mt-0.5" style={{ color: 'var(--text-faint)' }}>
+              {userEmail}
+            </div>
+          </div>
+          <button
+            onClick={onLogout}
+            className="px-4 py-2 text-[12px] rounded transition-colors hover:bg-red-500/10"
+            style={{
+              color: 'var(--red)',
+              border: '1px solid var(--line)',
+              background: 'transparent',
+            }}
+          >
+            Выйти
+          </button>
+        </div>
       </div>
     </div>
   );

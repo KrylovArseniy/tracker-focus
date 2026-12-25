@@ -85,7 +85,7 @@ export const ProjectsPage: React.FC<Props> = ({
     return (
       <div>
         <PageHeader
-          title={project.name}
+          title={project.title}
           subtitle={`Задач в проекте: ${projectTasks.length}, выполнено: ${
             projectTasks.filter((t) => t.done).length
           }`}
@@ -263,7 +263,7 @@ export const ProjectsPage: React.FC<Props> = ({
                     className={`text-[14px] ${task.done ? 'line-through' : ''}`}
                     style={{ color: task.done ? 'var(--text-faint)' : 'var(--text)' }}
                   >
-                    {task.name}
+                    {task.title}
                   </span>
                   <span
                     className="text-[11px] font-mono"
@@ -426,7 +426,7 @@ export const ProjectsPage: React.FC<Props> = ({
                     className="text-[15px] font-medium"
                     style={{ color: 'var(--text)' }}
                   >
-                    {p.name}
+                    {p.title}
                   </h3>
                 </div>
                 <div className="flex items-center gap-3">

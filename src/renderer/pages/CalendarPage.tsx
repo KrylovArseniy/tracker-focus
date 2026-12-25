@@ -56,7 +56,7 @@ export const CalendarPage: React.FC<Props> = ({
     projects.find((p) => p.id === id)?.color || 'var(--text-faint)';
 
   const projectName = (id: string | null) =>
-    projects.find((p) => p.id === id)?.name || 'Личное';
+    projects.find((p) => p.id === id)?.title || 'Личное';
 
   const selectedDayTasks = selectedDay
     ? visibleTasks.filter((t) => t.date === selectedDay)
@@ -213,7 +213,7 @@ export const CalendarPage: React.FC<Props> = ({
                         color: t.done ? 'var(--text-faint)' : 'var(--text)',
                         textDecoration: t.done ? 'line-through' : 'none',
                       }}
-                      title={`${t.name} · ${projectName(t.projectId)}`}
+                      title={`${t.title} · ${projectName(t.projectId)}`}
                     >
                       <span
                         style={{
@@ -224,7 +224,7 @@ export const CalendarPage: React.FC<Props> = ({
                           flexShrink: 0,
                         }}
                       />
-                      <span className="truncate">{t.name}</span>
+                      <span className="truncate">{t.title}</span>
                       {t.reminderTime && (
                         <Clock
                           size={9}
@@ -344,7 +344,7 @@ export const CalendarPage: React.FC<Props> = ({
                           color: task.done ? 'var(--text-faint)' : 'var(--text)',
                         }}
                       >
-                        {task.name}
+                        {task.title}
                       </span>
                       <span
                         className="text-[10px] px-2 py-0.5"

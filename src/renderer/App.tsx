@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { calculateStreak } from './utils/streak';
+import { AuthPage } from './pages/AuthPage';
 import { ConfirmModal } from './components';
 import {
   TimerScreen,
@@ -21,11 +22,18 @@ import type {
   Project,
   Task,
   Priority,
+  AuthUser,
 } from './types';
 
 const App: React.FC = () => {
   const [page, setPage] = useState<PageKey>('today');
   const [collapsed, setCollapsed] = useState<boolean>(false);
+
+  // ============================================================
+  // АВТОРИЗАЦИЯ
+  // ============================================================
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [isAuthChecking, setIsAuthChecking] = useState(true);
 
   const [timerSettings, setTimerSettings] = useState<TimerSettings>(() => {
     return loadSettings() || DEFAULT_SETTINGS;
@@ -42,14 +50,38 @@ const App: React.FC = () => {
   const [taskToDelete, setTaskToDelete] = useState<string | null>(null);
   const [projectToDelete, setProjectToDelete] = useState<string | null>(null);
 
+  // Загрузка данных (вызывается при входе и при старте, если сессия есть)
+  const loadData = async () => {
+    const loadedProjects = await window.api.getProjects();
+    const loadedTasks = await window.api.getTasks();
+    setProjects(loadedProjects);
+    setTasks(loadedTasks);
+  };
+
+  // Проверка сессии при запуске приложения
   useEffect(() => {
     (async () => {
-      const loadedProjects = await window.api.getProjects();
-      const loadedTasks = await window.api.getTasks();
-      setProjects(loadedProjects);
-      setTasks(loadedTasks);
+      try {
+        const session = await window.api.checkAuth();
+        if (session?.user_id && session.user_email) {
+          setCurrentUser({ id: session.user_id, email: session.user_email });
+          await loadData();
+        }
+      } catch (err) {
+        console.error('Auth check error:', err);
+      } finally {
+        setIsAuthChecking(false);
+      }
     })();
   }, []);
+
+  const handleLogout = async () => {
+    await window.api.logout();
+    setCurrentUser(null);
+    setProjects([]);
+    setTasks([]);
+    setPage('today');
+  };
 
   const playSound = (soundName: string) => {
     if (soundName === 'none') return;
@@ -57,25 +89,24 @@ const App: React.FC = () => {
     audio.volume = 0.7;
     audio.play().catch(() => {});
   };
+
   const handleWorkSessionEnd = async (seconds: number) => {
-  if (!activeTaskId) return; // свободный запуск — никуда не пишем
-  if (seconds <= 0) return;
+    if (!activeTaskId) return;
+    if (seconds <= 0) return;
 
-
-
-  await window.api.addTimeToTask(activeTaskId, seconds);
-  setTasks((prev) =>
-    prev.map((t) =>
-      t.id === activeTaskId
-        ? {
-            ...t,
-            timeSpent: (t.timeSpent ?? 0) + seconds,
-            lastWorkedAt: new Date().toISOString(),
-          }
-        : t
-    )
-  );
-};
+    await window.api.addTimeToTask(activeTaskId, seconds);
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === activeTaskId
+          ? {
+              ...t,
+              timeSpent: (t.timeSpent ?? 0) + seconds,
+              lastWorkedAt: new Date().toISOString(),
+            }
+          : t
+      )
+    );
+  };
 
   const {
     phase,
@@ -87,11 +118,11 @@ const App: React.FC = () => {
     reset,
     stopAndSave,
   } = useTimer({
-  settings: timerSettings,
-  playSound,
-  onWorkSessionEnd: handleWorkSessionEnd,
-  activeTaskId,
-});
+    settings: timerSettings,
+    playSound,
+    onWorkSessionEnd: handleWorkSessionEnd,
+    activeTaskId,
+  });
 
   useReminders(setTasks, timerSettings.notificationsEnabled);
 
@@ -103,9 +134,10 @@ const App: React.FC = () => {
   ) => {
     const newTask: Task = {
       id: uid(),
-      name,
+      title: name,
       priority,
       date,
+      status: 'todo',
       done: false,
       completedAt: null,
       projectId,
@@ -122,46 +154,44 @@ const App: React.FC = () => {
     return addTask(null, name, 'Средний', todayStr());
   };
 
+  const startTask = (taskId: string) => {
+    setActiveTaskId(taskId);
+    start();
+  };
 
+  const startTaskAndNavigate = (taskId: string) => {
+    startTask(taskId);
+    setPage('today');
+  };
 
-const startTask = (taskId: string) => {
-  setActiveTaskId(taskId);
-  start();
-};
-const startTaskAndNavigate = (taskId:string) => {
-  startTask(taskId);
-  setPage('today');
-}
-
-const stopTask = () => {
-  stopAndSave();       // сохранит время
-  setActiveTaskId(null); // открепит задачу
-};
-
-
-
+  const stopTask = () => {
+    stopAndSave();
+    setActiveTaskId(null);
+  };
 
   const toggleTask = async (id: string) => {
-  const task = tasks.find((t) => t.id === id);
-  if (!task) return;
-  const newDone = !task.done;
-  const completedAt = newDone ? new Date().toISOString() : null;
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return;
+    const newDone = !task.done;
+    const completedAt = newDone ? new Date().toISOString() : null;
 
-  if (newDone && activeTaskId === id) {
-    stopTask();
-  }
-
-  await window.api.toggleTask(id, newDone);
-  setTasks((prev) =>
-    prev.map((t) => (t.id === id ? { ...t, done: newDone, completedAt } : t))
-  );
-};
-
-  const confirmDeleteTask = async() => {
-    if (!taskToDelete){
-      return;
+    if (newDone && activeTaskId === id) {
+      stopTask();
     }
-    if (activeTaskId === taskToDelete){
+
+    await window.api.toggleTask(id, newDone);
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === id
+          ? { ...t, done: newDone, status: newDone ? 'done' : 'todo', completedAt }
+          : t
+      )
+    );
+  };
+
+  const confirmDeleteTask = async () => {
+    if (!taskToDelete) return;
+    if (activeTaskId === taskToDelete) {
       stopTask();
     }
     await window.api.deleteTask(taskToDelete);
@@ -179,26 +209,29 @@ const stopTask = () => {
   };
 
   const addProject = async (name: string) => {
+    if (!currentUser) return;
     const color = PROJECT_COLORS[projects.length % PROJECT_COLORS.length];
-    const newProject: Project = { id: uid(), name, color };
+    const newProject: Project = {
+      id: uid(),
+      ownerId: currentUser.id,
+      title: name,
+      color,
+    };
     await window.api.addProject(newProject);
     setProjects((prev) => [...prev, newProject]);
   };
 
-  const confirmDeleteProject = async() => {
-    if (!projectToDelete){
-      return;
-    }
-    // Если активная задача была из этого проекта — открепляем таймер
+  const confirmDeleteProject = async () => {
+    if (!projectToDelete) return;
     const activeTask = tasks.find((t) => t.id === activeTaskId);
-  if (activeTask && activeTask.projectId === projectToDelete) {
-    stopTask();
-  }
+    if (activeTask && activeTask.projectId === projectToDelete) {
+      stopTask();
+    }
 
-  await window.api.deleteProject(projectToDelete);
-  setProjects((prev) => prev.filter((p) => p.id !== projectToDelete));
-  setTasks((prev) => prev.filter((t) => t.projectId !== projectToDelete));
-  setProjectToDelete(null); // Закрываем модалку
+    await window.api.deleteProject(projectToDelete);
+    setProjects((prev) => prev.filter((p) => p.id !== projectToDelete));
+    setTasks((prev) => prev.filter((t) => t.projectId !== projectToDelete));
+    setProjectToDelete(null);
   };
 
   const toggleFullscreen = async () => {
@@ -219,6 +252,32 @@ const stopTask = () => {
     reset();
   };
 
+  // ============================================================
+  // РЕНДЕР ЭКРАНА ЗАГРУЗКИ / АВТОРИЗАЦИИ
+  // ============================================================
+  if (isAuthChecking) {
+    return <div className="h-screen w-screen bg-[#14161a]" />; // Пустой темный экран, пока проверяем токен
+  }
+
+  if (!currentUser) {
+    return (
+      <AuthPage
+        onLogin={async (user) => {
+          await loadData();
+          setCurrentUser(user);
+        }}
+        onGuest={async () => {
+          const userId = await window.api.getCurrentUserId();
+          await loadData();
+          setCurrentUser({ id: userId, email: 'Гость' });
+        }}
+      />
+    );
+  }
+
+  // ============================================================
+  // ОСНОВНОЙ ИНТЕРФЕЙС
+  // ============================================================
   const todayTasks = tasks.filter((t) => t.date === todayStr());
   const todayActive = todayTasks.filter((t) => !t.done);
   const streak = calculateStreak(tasks);
@@ -245,22 +304,22 @@ const stopTask = () => {
     >
       {isFullscreen ? (
         <TimerScreen
-  phase={phase}
-  secondsLeft={secondsLeft}
-  isPaused={isPaused}
-  completedSessions={completedSessions}
-  settings={timerSettings}
-  onPause={pause}
-  onStart={start}
-  onReset={reset}
-  onClose={handleCloseFullscreen}
-  onToggleFullscreen={toggleFullscreen}
-  activeTaskName={
-    activeTaskId
-      ? tasks.find((t) => t.id === activeTaskId)?.name ?? null
-      : null
-  }
-/>
+          phase={phase}
+          secondsLeft={secondsLeft}
+          isPaused={isPaused}
+          completedSessions={completedSessions}
+          settings={timerSettings}
+          onPause={pause}
+          onStart={start}
+          onReset={reset}
+          onClose={handleCloseFullscreen}
+          onToggleFullscreen={toggleFullscreen}
+          activeTaskName={
+            activeTaskId
+              ? tasks.find((t) => t.id === activeTaskId)?.title ?? null
+              : null
+          }
+        />
       ) : (
         <>
           <Sidebar
@@ -275,42 +334,41 @@ const stopTask = () => {
             <div className="max-w-5xl mx-auto px-10 py-10">
               {page === 'today' && (
                 <TodayPage
-    tasks={todayTasks}
-    projects={projects}
-    onAddTask={addPersonalTaskToday}
-    onToggleTask={toggleTask}
-    onSetReminder={setReminder}
-    onDeleteTask={(id) => setTaskToDelete(id)}
-    phase={phase}
-    secondsLeft={secondsLeft}
-    isPaused={isPaused}
-    completedSessions={completedSessions}
-    settings={timerSettings}
-    onStart={start}
-    onPause={pause}
-    onReset={reset}
-    onToggleFullscreen={toggleFullscreen}
-    activeTaskId={activeTaskId}
-    onStartTask={startTask}
-    onStopTask={stopTask}
-    allTasks={tasks}
-  />
-)}
+                  tasks={todayTasks}
+                  projects={projects}
+                  onAddTask={addPersonalTaskToday}
+                  onToggleTask={toggleTask}
+                  onSetReminder={setReminder}
+                  onDeleteTask={(id) => setTaskToDelete(id)}
+                  phase={phase}
+                  secondsLeft={secondsLeft}
+                  isPaused={isPaused}
+                  completedSessions={completedSessions}
+                  settings={timerSettings}
+                  onStart={start}
+                  onPause={pause}
+                  onReset={reset}
+                  onToggleFullscreen={toggleFullscreen}
+                  activeTaskId={activeTaskId}
+                  onStartTask={startTask}
+                  onStopTask={stopTask}
+                  allTasks={tasks}
+                />
+              )}
               {page === 'projects' && (
                 <ProjectsPage
-    projects={projects}
-    tasks={tasks}
-    onAddProject={addProject}
-    onAddTask={addTask}
-    onToggleTask={toggleTask}
-    onDeleteTask={(id) => setTaskToDelete(id)}
-    onDeleteProject={(id) => setProjectToDelete(id)}
-    activeTaskId={activeTaskId}
-    onStartTask={startTaskAndNavigate}
-    onStopTask={stopTask}
-  />
-)}
-
+                  projects={projects}
+                  tasks={tasks}
+                  onAddProject={addProject}
+                  onAddTask={addTask}
+                  onToggleTask={toggleTask}
+                  onDeleteTask={(id) => setTaskToDelete(id)}
+                  onDeleteProject={(id) => setProjectToDelete(id)}
+                  activeTaskId={activeTaskId}
+                  onStartTask={startTaskAndNavigate}
+                  onStopTask={stopTask}
+                />
+              )}
               {page === 'calendar' && (
                 <CalendarPage
                   tasks={tasks}
@@ -327,28 +385,29 @@ const stopTask = () => {
                   timerSettings={timerSettings}
                   setTimerSettings={setTimerSettings}
                   playSound={playSound}
+                  onLogout={handleLogout}
+                  userEmail={currentUser.email}
                 />
               )}
             </div>
-            
           </div>
         </>
-        
       )}
+
       <ConfirmModal
-  isOpen={!!taskToDelete}
-  title="Удалить задачу?"
-  message="Вы уверены, что хотите удалить эту задачу? Всё потраченное на неё время будет потеряно. Это действие нельзя отменить."
-  onConfirm={confirmDeleteTask}
-  onCancel={() => setTaskToDelete(null)}
-/>
-<ConfirmModal
-  isOpen={!!projectToDelete}
-  title="Удалить проект?"
-  message="Удаление проекта удалит все задачи внутри него, включая статистику и затраченное время. Это действие нельзя отменить."
-  onConfirm={confirmDeleteProject}
-  onCancel={() => setProjectToDelete(null)}
-/>
+        isOpen={!!taskToDelete}
+        title="Удалить задачу?"
+        message="Вы уверены, что хотите удалить эту задачу? Всё потраченное на неё время будет потеряно. Это действие нельзя отменить."
+        onConfirm={confirmDeleteTask}
+        onCancel={() => setTaskToDelete(null)}
+      />
+      <ConfirmModal
+        isOpen={!!projectToDelete}
+        title="Удалить проект?"
+        message="Удаление проекта удалит все задачи внутри него, включая статистику и затраченное время. Это действие нельзя отменить."
+        onConfirm={confirmDeleteProject}
+        onCancel={() => setProjectToDelete(null)}
+      />
     </div>
   );
 };

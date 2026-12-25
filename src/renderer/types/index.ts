@@ -3,6 +3,45 @@ import type { LucideIcon } from 'lucide-react';
 export type PageKey = 'today' | 'projects' | 'calendar' | 'statistics' | 'settings';
 
 export type Priority = 'Высокий' | 'Средний' | 'Низкий';
+export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'cancelled';
+export type SyncActionType =
+  | 'CREATE_PROJECT'
+  | 'UPDATE_PROJECT'
+  | 'DELETE_PROJECT'
+  | 'CREATE_TASK'
+  | 'UPDATE_TASK'
+  | 'DELETE_TASK';
+
+export interface AuthSession {
+  token: string | null;
+  user_id: string | null;
+  user_email: string | null;
+}
+
+export interface AuthCredentials {
+  email: string;
+  password: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  username?: string;
+}
+
+export interface AuthResult {
+  success: boolean;
+  error?: string;
+  user?: AuthUser;
+}
+
+export interface SyncQueueItem {
+  id: number;
+  action_type: string;
+  entity_id: string;
+  payload: string;
+  created_at: string;
+}
 
 export interface TimerSettings {
   workMinutes: number;
@@ -22,9 +61,12 @@ export interface NavItem {
 
 export interface Task {
   id: string;
-  name: string;
+  title: string;
+  description?: string;
   priority: Priority;
   date: string;
+  deadline?: string;
+  status: TaskStatus;
   done: boolean;
   completedAt: string | null;
   projectId: string | null;
@@ -36,6 +78,8 @@ export interface Task {
 
 export interface Project {
   id: string;
-  name: string;
+  ownerId: string;
+  title: string;
+  description?: string;
   color: string;
 }

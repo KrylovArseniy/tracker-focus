@@ -1,4 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type {
+  AuthCredentials,
+  AuthResult,
+  AuthSession,
+  Project,
+  SyncActionType,
+  SyncQueueItem,
+  Task,
+} from './database';
 
 contextBridge.exposeInMainWorld('api', {
   platform: process.platform,
@@ -10,11 +19,12 @@ contextBridge.exposeInMainWorld('api', {
 
   // БАЗА ДАННЫХ
   getProjects: () => ipcRenderer.invoke('db:getProjects'),
-  addProject: (project: any) => ipcRenderer.invoke('db:addProject', project),
+  getCurrentUserId: () => ipcRenderer.invoke('db:getCurrentUserId'),
+  addProject: (project: Project) => ipcRenderer.invoke('db:addProject', project),
   deleteProject: (id: string) => ipcRenderer.invoke('db:deleteProject', id),
 
   getTasks: () => ipcRenderer.invoke('db:getTasks'),
-  addTask: (task: any) => ipcRenderer.invoke('db:addTask', task),
+  addTask: (task: Task) => ipcRenderer.invoke('db:addTask', task),
   toggleTask: (id: string, done: boolean) => ipcRenderer.invoke('db:toggleTask', id, done),
   deleteTask: (id: string) => ipcRenderer.invoke('db:deleteTask', id),
   setReminder: (id: string, time: string | null, fired: boolean) =>
@@ -22,6 +32,26 @@ contextBridge.exposeInMainWorld('api', {
   markReminderFired: (id: string) => ipcRenderer.invoke('db:markReminderFired', id),
 
   addTimeToTask: (id: string, seconds: number) =>
-  ipcRenderer.invoke('db:addTimeToTask', id, seconds),
-getTask: (id: string) => ipcRenderer.invoke('db:getTask', id),
+    ipcRenderer.invoke('db:addTimeToTask', id, seconds),
+  getTask: (id: string) => ipcRenderer.invoke('db:getTask', id),
+  saveSession: (token: string, userId: string, email: string) =>
+    ipcRenderer.invoke('db:saveSession', token, userId, email),
+  getSession: () => ipcRenderer.invoke('db:getSession') as Promise<AuthSession | undefined>,
+  clearSession: () => ipcRenderer.invoke('db:clearSession'),
+  addToSyncQueue: (actionType: SyncActionType, entityId: string, payload: unknown) =>
+    ipcRenderer.invoke('db:addToSyncQueue', actionType, entityId, payload),
+  getSyncQueue: () =>
+    ipcRenderer.invoke('db:getSyncQueue') as Promise<SyncQueueItem[]>,
+  removeFromSyncQueue: (queueId: number) =>
+    ipcRenderer.invoke('db:removeFromSyncQueue', queueId),
+  markAsSynced: (
+    table: 'projects' | 'tasks' | 'users' | 'project_access' | 'comments',
+    id: string,
+  ) => ipcRenderer.invoke('db:markAsSynced', table, id),
+  checkAuth: () => ipcRenderer.invoke('auth:check') as Promise<AuthSession | undefined>,
+  login: (credentials: AuthCredentials) =>
+    ipcRenderer.invoke('auth:login', credentials) as Promise<AuthResult>,
+  register: (credentials: AuthCredentials) =>
+    ipcRenderer.invoke('auth:register', credentials) as Promise<AuthResult>,
+  logout: () => ipcRenderer.invoke('auth:logout') as Promise<{ success: boolean }>,
 });

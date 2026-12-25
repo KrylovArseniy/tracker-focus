@@ -29,7 +29,7 @@ export const ProjectFilter: React.FC<Props> = ({ projects, value, onChange }) =>
     <option value="__personal__">Личные задачи</option>
     {projects.map((p) => (
       <option key={p.id} value={p.id}>
-        {p.name}
+        {p.title}
       </option>
     ))}
   </select>
