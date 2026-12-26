@@ -10,6 +10,7 @@ import {
   Paperclip,
 } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
+import { TaskFiles } from '../components/Attachments';
 import { FocusDial } from '../components/FocusDial';
 import { ProjectFilter } from '../components/ProjectFilter';
 import { PRIORITY_COLOR } from '../constants';
@@ -472,6 +473,7 @@ export const TodayPage: React.FC<Props> = ({
                       )}
                     </button>
                   )}
+                  <TaskFiles taskId={task.id} />
                   <button
                     onClick={() => onDeleteTask(task.id)}
                     className="transition-colors"

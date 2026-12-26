@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Check, Clock, X, Play, Paperclip, Users } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
+import { AttachmentList, TaskFiles } from '../components/Attachments';
 import { PRIORITY_COLOR } from '../constants';
 import { todayStr } from '../utils/date';
 import type {
@@ -54,7 +55,6 @@ export const ProjectsPage: React.FC<Props> = ({
   const [projectFiles, setProjectFiles] = useState<string[]>([]);
   const [taskFiles, setTaskFiles] = useState<string[]>([]);
   const [projectAttachments, setProjectAttachments] = useState<Attachment[]>([]);
-  const [taskAttachments, setTaskAttachments] = useState<Record<string, Attachment[]>>({});
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<Exclude<ProjectMemberRole, 'owner'>>('editor');
@@ -64,16 +64,6 @@ export const ProjectsPage: React.FC<Props> = ({
     if (!selectedProjectId) return;
     void window.api.getAttachments(selectedProjectId, null).then(setProjectAttachments);
     void window.api.getProjectMembers(selectedProjectId).then(setMembers);
-    void Promise.all(
-      tasks
-        .filter((task) => task.projectId === selectedProjectId)
-        .map(async (task) => [
-          task.id,
-          await window.api.getAttachments(null, task.id),
-        ] as const),
-    ).then((entries) => {
-      setTaskAttachments(Object.fromEntries(entries));
-    });
   }, [selectedProjectId, tasks]);
 
   const submitProject = async () => {
@@ -186,35 +176,12 @@ export const ProjectsPage: React.FC<Props> = ({
                 Прикрепить
               </button>
             </div>
-            {projectAttachments.length === 0 && (
-              <div className="text-[12px]" style={{ color: 'var(--text-faint)' }}>
-                Файлов пока нет
-              </div>
-            )}
-            {projectAttachments.map((attachment) => (
-              <div
-                key={attachment.id}
-                className="flex items-center justify-between py-1.5 text-[12px]"
-              >
-                <button
-                  onClick={() => window.api.openAttachment(attachment.id)}
-                  className="truncate text-left"
-                  style={{ color: 'var(--text)' }}
-                >
-                  {attachment.name}
-                </button>
-                <button
-                  onClick={async () => {
-                    await window.api.deleteAttachment(attachment.id);
-                    setProjectAttachments(await window.api.getAttachments(project.id, null));
-                  }}
-                  style={{ color: 'var(--text-faint)' }}
-                  title="Удалить файл"
-                >
-                  <X size={12} />
-                </button>
-              </div>
-            ))}
+            <AttachmentList
+              items={projectAttachments}
+              onChanged={() =>
+                void window.api.getAttachments(project.id, null).then(setProjectAttachments)
+              }
+            />
           </div>
 
           <div>
@@ -485,33 +452,7 @@ export const ProjectsPage: React.FC<Props> = ({
                   )}
                 </div>
                 <div className="flex items-center gap-4 text-[12px]">
-                  <button
-                    onClick={async () => {
-                      const paths = await window.api.selectAttachments();
-                      if (paths.length) {
-                        await window.api.addAttachments(null, task.id, paths);
-                        const attachments = await window.api.getAttachments(null, task.id);
-                        setTaskAttachments((current) => ({
-                          ...current,
-                          [task.id]: attachments,
-                        }));
-                      } else if (taskAttachments[task.id]?.[0]) {
-                        await window.api.openAttachment(taskAttachments[task.id][0].id);
-                      }
-                    }}
-                    className="flex items-center gap-1"
-                    style={{ color: 'var(--text-faint)' }}
-                    title={
-                      taskAttachments[task.id]?.length
-                        ? `Файлы задачи: ${taskAttachments[task.id].length}`
-                        : 'Прикрепить файлы к задаче'
-                    }
-                  >
-                    <Paperclip size={12} />
-                    {!!taskAttachments[task.id]?.length && (
-                      <span>{taskAttachments[task.id].length}</span>
-                    )}
-                  </button>
+                  <TaskFiles taskId={task.id} />
                     <button
   onClick={() => onStartTask(task.id)}
   className="flex items-center gap-1.5 px-2 py-1"

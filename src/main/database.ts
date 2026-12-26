@@ -12,6 +12,26 @@ const db = new Database(dbPath);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
+const attachmentsSchema = `
+  CREATE TABLE IF NOT EXISTS attachments (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    project_id TEXT,
+    task_id TEXT,
+    name TEXT NOT NULL,
+    stored_name TEXT NOT NULL,
+    mime_type TEXT,
+    size INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    is_synced INTEGER DEFAULT 0,
+    FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+    CHECK ((project_id IS NOT NULL AND task_id IS NULL) OR
+           (project_id IS NULL AND task_id IS NOT NULL))
+  );
+`;
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
@@ -102,25 +122,8 @@ db.exec(`
     payload TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
-
-  CREATE TABLE IF NOT EXISTS attachments (
-    id TEXT PRIMARY KEY,
-    owner_id TEXT NOT NULL,
-    project_id TEXT,
-    task_id TEXT,
-    name TEXT NOT NULL,
-    stored_name TEXT NOT NULL,
-    mime_type TEXT,
-    size INTEGER NOT NULL,
-    created_at TEXT NOT NULL,
-    is_synced INTEGER DEFAULT 0,
-    FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
-    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
-    CHECK ((project_id IS NOT NULL AND task_id IS NULL) OR
-           (project_id IS NULL AND task_id IS NOT NULL))
-  );
 `);
+db.exec(attachmentsSchema);
 
 const columnsFor = (table: string): Set<string> => {
   const rows = db.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[];
@@ -206,6 +209,49 @@ const migrate = db.transaction(() => {
 });
 
 migrate();
+
+const migrateAttachments = db.transaction(() => {
+  const required = [
+    'id', 'owner_id', 'project_id', 'task_id', 'name', 'stored_name',
+    'mime_type', 'size', 'created_at', 'is_synced',
+  ];
+  const info = db.prepare('PRAGMA table_info("attachments")').all() as
+    { name: string; notnull: number; dflt_value: unknown }[];
+  const old = new Set(info.map((column) => column.name));
+  const outdated = required.some((name) => !old.has(name)) ||
+    info.some((c) => !required.includes(c.name) && c.notnull === 1 && c.dflt_value == null);
+  if (!outdated) return;
+
+  db.exec(`
+    DROP TABLE IF EXISTS attachments_backup;
+    CREATE TABLE attachments_backup AS SELECT * FROM attachments;
+    DROP TABLE attachments;
+  `);
+  db.exec(attachmentsSchema);
+
+  // Переносим только записи, по которым можно найти файл
+  if (!['id', 'name', 'stored_name'].every((name) => old.has(name))) return;
+  const projectId = old.has('project_id') ? 'b.project_id' : 'NULL';
+  const taskId = old.has('task_id') ? 'b.task_id' : 'NULL';
+  db.exec(`
+    INSERT OR IGNORE INTO attachments
+      (id, owner_id, project_id, task_id, name, stored_name, size, created_at)
+    SELECT b.id,
+      COALESCE(
+        (SELECT owner_id FROM tasks WHERE id = ${taskId}),
+        (SELECT owner_id FROM projects WHERE id = ${projectId})
+      ),
+      CASE WHEN ${taskId} IS NULL THEN ${projectId} END,
+      ${taskId}, b.name, b.stored_name,
+      ${old.has('size') ? 'COALESCE(b.size, 0)' : '0'},
+      ${old.has('created_at') ? "COALESCE(b.created_at, datetime('now'))" : "datetime('now')"}
+    FROM attachments_backup b
+    WHERE (${taskId} IS NULL OR EXISTS (SELECT 1 FROM tasks WHERE id = ${taskId}))
+      AND (${projectId} IS NULL OR EXISTS (SELECT 1 FROM projects WHERE id = ${projectId}))
+  `);
+});
+
+migrateAttachments();
 
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);

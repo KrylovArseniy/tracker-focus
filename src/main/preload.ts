@@ -73,6 +73,8 @@ contextBridge.exposeInMainWorld('api', {
   ) as Promise<Attachment[]>,
   openAttachment: (id: string) =>
     ipcRenderer.invoke('attachments:open', id) as Promise<boolean>,
+  revealAttachment: (id: string) =>
+    ipcRenderer.invoke('attachments:reveal', id) as Promise<boolean>,
   deleteAttachment: (id: string) =>
     ipcRenderer.invoke('attachments:delete', id) as Promise<void>,
   inviteProjectMember: (

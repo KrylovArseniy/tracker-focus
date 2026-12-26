@@ -146,7 +146,13 @@ ipcMain.handle(
 ipcMain.handle('attachments:open', async (_, id: string) => {
   const filePath = db.openAttachment(id);
   if (!filePath) return false;
-  await shell.openPath(filePath);
+  // openPath возвращает пустую строку при успехе и текст ошибки иначе
+  return (await shell.openPath(filePath)) === '';
+});
+ipcMain.handle('attachments:reveal', (_, id: string) => {
+  const filePath = db.openAttachment(id);
+  if (!filePath) return false;
+  shell.showItemInFolder(filePath);
   return true;
 });
 ipcMain.handle('attachments:delete', (_, id: string) => db.deleteAttachment(id));

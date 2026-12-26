@@ -62,6 +62,7 @@ declare global {
         taskId: string | null
       ) => Promise<Attachment[]>;
       openAttachment: (id: string) => Promise<boolean>;
+      revealAttachment: (id: string) => Promise<boolean>;
       deleteAttachment: (id: string) => Promise<void>;
       inviteProjectMember: (
         projectId: string,
